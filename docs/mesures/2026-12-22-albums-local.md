@@ -1,6 +1,6 @@
 # Les albums en local (S-s4, 22/12)
 
-`npm run check` : 185 tests verts (23 des albums, un parcours), scan des secrets à zéro.
+`npm run check` : 187 tests verts (25 des albums, un parcours), scan des secrets à zéro.
 `wrangler deploy --dry-run --env sandbox|reel` : 122,5 Kio (31,6 Kio gzip). Rien n'est
 déployé ; la migration `0003_albums.sql` n'est appliquée qu'à la D1 locale.
 

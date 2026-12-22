@@ -249,6 +249,39 @@ describe("Y40 : chaque ref est une photo prête du compte", () => {
     const ok = await poserAlbum(b, a.jeton, enveloppe([pretes[0]!]), "creer");
     expect(ok.status).toBe(201);
   });
+
+  it("une photo ramassée entre le contrôle et le batch : la condition du batch refuse, 409, rien n'arrive", async () => {
+    // Pendant le dépôt R2, la photo disparaît (ce que ferait le cron) : seul
+    // le contrôle relu dans le batch peut encore l'arrêter.
+    let pendant: (() => Promise<void>) | null = null;
+    const vrai = env.PHOTOS!;
+    const piege: R2Bucket = Object.assign(Object.create(vrai) as R2Bucket, {
+      get: vrai.get.bind(vrai),
+      list: vrai.list.bind(vrai),
+      delete: vrai.delete.bind(vrai),
+      head: vrai.head.bind(vrai),
+      put: async (cle: string, v: never, o?: R2PutOptions) => {
+        const r = await vrai.put(cle, v, o);
+        if (cle.includes("/alb/") && pendant) {
+          const f = pendant;
+          pendant = null;
+          await f();
+        }
+        return r;
+      },
+    });
+    const b = banc({ PHOTOS: piege });
+    const a = await compteAvecPhotos(b);
+    const [p] = await photosPretes(b, a.jeton, 1);
+    pendant = async () => {
+      await env.DB.prepare("DELETE FROM photos WHERE sha256 = ?").bind(p).run();
+    };
+    const r = await poserAlbum(b, a.jeton, enveloppe([p!]), "creer");
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "photos_manquantes", missing: [p] });
+    expect(await compter("SELECT COUNT(*) AS n FROM albums")).toBe(0);
+    expect(await cles(`a/${a.id}/alb/`)).toEqual([]);
+  });
 });
 
 describe("Y41 : versions immuables, 30 jours, 100 par album, la courante jamais purgée", () => {
@@ -309,6 +342,26 @@ describe("Y41 : versions immuables, 30 jours, 100 par album, la courante jamais 
     const somme = await compter("SELECT (SELECT SUM(taille) FROM album_versions) + (SELECT SUM(taille) FROM photos) AS n");
     expect(await utilises(a.id)).toBe(somme);
     expect(await compter("SELECT refs_n AS n FROM photos")).toBe(100);
+  });
+});
+
+describe("Y41 : la courante au plafond", () => {
+  it("100 écartées de numéros plus hauts que la courante : la 101e fait tomber la plus ancienne écartée, jamais la courante", { timeout: 60_000 }, async () => {
+    const b = banc();
+    const a = await compteAvecPhotos(b);
+    const refs = await photosPretes(b, a.jeton, 1);
+    await poserAlbum(b, a.jeton, enveloppe(refs, { title: "courante" }), "creer");
+    for (let i = 0; i < 101; i++) {
+      if (i % 50 === 49) avancer(b, 3600);
+      const r = await b.appel("POST", `/v1/albums/${ALBUM_ID}/ecarter`, { envelope: enveloppe(refs, { title: `écart ${i}` }) }, { ...porteur(a.jeton), "if-match": '"1"' });
+      expect(r.status, `écart ${i}`).toBe(201);
+    }
+    const v = await env.DB.prepare("SELECT version, etat FROM album_versions ORDER BY version").all<{ version: number; etat: string }>();
+    expect(v.results).toHaveLength(100);
+    expect(v.results[0]).toEqual({ version: 1, etat: "courante" });
+    // 102 versions : tombées, la 2 et la 3, les plus anciennes écartées.
+    expect(v.results[1]!.version).toBe(4);
+    expect(((await (await b.appel("GET", `/v1/albums/${ALBUM_ID}`, undefined, porteur(a.jeton))).json()) as { version: number }).version).toBe(1);
   });
 });
 
