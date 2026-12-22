@@ -1,16 +1,26 @@
-// L'entrée du Worker. Échafaudage : aucune route encore.
+// L'entrée du Worker : les dépendances réelles, puis `traiter` pour une
+// requête, ou le cron du jour.
 
-import { lireConfig, type Env } from "./config";
+import type { Env } from "./config";
+import type { Dependances } from "./contexte";
+import { CRON_JOUR, passageDuJour } from "./crons";
+import { traiter } from "./routes";
 
-const ENTETES = {
-  "content-type": "application/json; charset=utf-8",
-  "cache-control": "no-store",
-  "x-content-type-options": "nosniff",
-} as const;
+function dependances(attendre: (p: Promise<unknown>) => void): Dependances {
+  return {
+    maintenant: () => new Date(),
+    journal: (ligne) => console.log(ligne),
+    attendre,
+  };
+}
 
 export default {
-  async fetch(_req: Request, env: Env): Promise<Response> {
-    if (!lireConfig(env)) return new Response(JSON.stringify({ erreur: "indisponible" }), { status: 503, headers: ENTETES });
-    return new Response(JSON.stringify({ erreur: "introuvable" }), { status: 404, headers: ENTETES });
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return traiter(req, env, dependances((p) => ctx.waitUntil(p)));
+  },
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const deps = dependances((p) => ctx.waitUntil(p));
+    if (controller.cron === CRON_JOUR) await passageDuJour(env, deps);
+    else deps.journal(JSON.stringify({ cron: "inconnu" }));
   },
 } satisfies ExportedHandler<Env>;
