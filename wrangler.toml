@@ -1,0 +1,82 @@
+# booklibre-sync : deux environnements, sans ressource ni secret commun (Y20).
+# Chacun a sa base D1 et son binding d'envoi. Le seul secret, CODE_PEPPER, se
+# pose par `node scripts/poser-secrets.mjs <sandbox|reel>` (qui appelle
+# `wrangler secret put`), jamais ici (Y21) ; chaque pose en tire un neuf.
+#
+# Le niveau racine ne porte aucune variable : sans `--env`, MODE manque et le
+# Worker rend 503 partout (Y20).
+#
+# Rien de ceci n'est encore créé chez Cloudflare (S-s2, aucun déploiement) :
+# les `database_id` à zéro se remplacent par ceux des bases créées en
+# juridiction `eu` (geste Y62 d'Alexis).
+
+name = "booklibre-sync"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = false
+
+[env.sandbox]
+# Le sandbox se sert sur workers.dev, comme celui du relais : il n'a pas de
+# domaine à lui.
+workers_dev = true
+preview_urls = false
+
+[env.sandbox.observability]
+enabled = false
+
+[env.sandbox.vars]
+MODE = "sandbox"
+# La version des conditions de la synchronisation que l'app doit présenter à
+# la vérification (Y14). Elle change avec la page des conditions (S-s5).
+CONDITIONS_VERSION = "2026-12-22"
+EXPEDITEUR = "no-reply@booklibre.app"
+# Où vont les alertes à 80 % des plafonds globaux (Y9) : une adresse du
+# domaine, redirigée chez Alexis par Email Routing.
+ALERTE_DESTINATAIRE = "alerts@booklibre.app"
+
+[env.sandbox.triggers]
+# Purges et effacements en attente, chaque jour à 03:00 UTC.
+crons = ["0 3 * * *"]
+
+[[env.sandbox.d1_databases]]
+binding = "DB"
+database_name = "booklibre-sync-sandbox"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Le binding d'envoi propre au Worker sync (Y22) : un seul expéditeur permis.
+[[env.sandbox.send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["no-reply@booklibre.app"]
+
+[env.reel]
+# Pas de workers.dev ni d'URL d'aperçu au réel (Y18) : son domaine
+# personnalisé se pose au déploiement (S-s6).
+workers_dev = false
+preview_urls = false
+
+[env.reel.observability]
+enabled = false
+
+[env.reel.vars]
+MODE = "reel"
+CONDITIONS_VERSION = "2026-12-22"
+EXPEDITEUR = "no-reply@booklibre.app"
+ALERTE_DESTINATAIRE = "alerts@booklibre.app"
+
+[env.reel.triggers]
+crons = ["0 3 * * *"]
+
+[[env.reel.d1_databases]]
+binding = "DB"
+database_name = "booklibre-sync-reel"
+database_id = "00000000-0000-0000-0000-000000000001"
+migrations_dir = "migrations"
+
+[[env.reel.send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["no-reply@booklibre.app"]

@@ -1,0 +1,21 @@
+{
+  "name": "booklibre-sync",
+  "private": true,
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit && vitest run && node scripts/scan-secrets.mjs",
+    "test": "vitest run",
+    "dev": "wrangler dev --env sandbox"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.22.0",
+    "@cloudflare/workers-types": "5.20260924.1",
+    "@vitest/runner": "4.1.11",
+    "@vitest/snapshot": "4.1.11",
+    "typescript": "6.0.3",
+    "vitest": "4.1.11",
+    "wrangler": "4.139.0"
+  }
+}
