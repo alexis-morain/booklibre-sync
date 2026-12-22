@@ -35,6 +35,8 @@ describe("Y13 : l'e-mail normalisé", () => {
       "a\u200b@exemple.fr",
       "a\u2066b@exemple.fr",
       "a\u0000@exemple.fr",
+      "\ud800x@exemple.fr",
+      "a\udc00@exemple.fr",
       "a\n@exemple.fr",
       "a b@exemple.fr",
       "a@exemple",
@@ -83,6 +85,17 @@ describe("Y13 : les corps hostiles", () => {
       { maintenant: () => new Date(), journal: () => {}, attendre: () => {} },
     );
     expect(r2.status).toBe(413);
+    // La branche de l'en-tête : un content-length annoncé trop grand, corps court.
+    const r3 = await traiter(
+      new Request("https://sync.test/v1/auth/start", {
+        method: "POST",
+        body: '{"email":"a@exemple.fr"}',
+        headers: { "content-type": "application/json", "content-length": "4097" },
+      }),
+      b.env,
+      { maintenant: () => new Date(), journal: () => {}, attendre: () => {} },
+    );
+    expect(r3.status).toBe(413);
   });
 
   it("JSON exigé, objet exigé, schéma fermé, types stricts", async () => {
@@ -103,6 +116,10 @@ describe("Y13 : les corps hostiles", () => {
       ['{"email":"a@exemple.fr","lang":"de"}', {}, 400],
       ['{"email":"a\\u202e@exemple.fr"}', {}, 400],
       ["{}", {}, 400],
+      ['\ufeff{"email":"a@exemple.fr"}', {}, 400],
+      ['\u00a0{"email":"a@exemple.fr"}', {}, 400],
+      ['{"email":"a@exemple.fr"}\u2003', {}, 400],
+      ['{"email":"\\ud800x@exemple.fr"}', {}, 400],
     ];
     for (const [corps, h, attendu] of cas) {
       const r = await b.appel("POST", "/v1/auth/start", corps, { "content-type": "application/json", ...h });

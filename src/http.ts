@@ -50,7 +50,9 @@ export function indisponible(): Response {
 export type Lu = { ok: true; corps: Record<string, unknown> } | { ok: false; reponse: Response };
 
 /** Lit un corps JSON : `application/json` exigé (415), 4 Ko au plus (413),
- *  un objet JSON en UTF-8 valide (400). `__proto__` reste une clé propre
+ *  un objet JSON en UTF-8 valide (400), sans BOM ni blanc autre que ceux de
+ *  JSON (pas de `.trim()`, qui avalerait une espace insécable). Une clé en
+ *  double garde la dernière valeur (JSON.parse) : le schéma fermé borne l'effet. `__proto__` reste une clé propre
  *  (JSON.parse ne touche pas au prototype) et `seulement` la refuse. Un corps vide
  *  vaut `{}`. */
 export async function lireCorps(req: Request): Promise<Lu> {
@@ -83,11 +85,11 @@ export async function lireCorps(req: Request): Promise<Lu> {
   }
   let texte: string;
   try {
-    texte = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(octets).trim();
+    texte = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(octets);
   } catch {
     return { ok: false, reponse: requeteInvalide() };
   }
-  if (texte === "") return { ok: true, corps: {} };
+  if (texte.length === 0) return { ok: true, corps: {} };
   try {
     const v: unknown = JSON.parse(texte);
     if (typeof v === "object" && v !== null && !Array.isArray(v)) {

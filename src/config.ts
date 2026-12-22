@@ -55,7 +55,9 @@ export const SESSION_ABSOLUE_J = 365;
 /** Au-delà, la plus ancienne session du compte tombe. */
 export const SESSIONS_PAR_COMPTE = 20;
 export const COMPTEURS_GARDES_H = 48;
-export const DEFIS_GARDES_H = 48;
+/** Un défi expiré s'efface au cron suivant : l'e-mail en clair d'une
+ *  adresse sans compte ne reste pas plus d'un jour après son expiration. */
+export const DEFIS_GARDES_H = 0;
 export const SUPPRESSIONS_GARDEES_J = 365;
 /** Comptes effacés par passage du cron. */
 export const EFFACEMENTS_PAR_PASSAGE = 50;

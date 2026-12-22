@@ -2,8 +2,9 @@
 // envoie n'est cru : chaque champ a sa forme, et tout le reste est refusé.
 
 /** Caractères de contrôle et de format (dont les marques bidi et les
- *  caractères de largeur nulle), séparateurs de ligne et de paragraphe. */
-const INTERDITS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+ *  caractères de largeur nulle), moitiés de paire de substitution isolées,
+ *  séparateurs de ligne et de paragraphe. */
+const INTERDITS = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 
 const encodeur = new TextEncoder();
 

@@ -19,11 +19,19 @@ Source : <https://developers.cloudflare.com/email-service/platform/limits/> (202
 - 50 destinataires par e-mail, sujet de 998 caractères, 25 Mio par message, 16 Ko
   d'en-têtes ; 30 domaines par zone.
 - Les envois vers des adresses de destination vérifiées ne comptent pas dans le quota
-  (les alertes vers `alerts@booklibre.app` ne le sont pas : elles comptent).
+  quotidien. Déduction, non écrite dans la page : `alerts@booklibre.app` est une adresse
+  de routage, pas une destination vérifiée ; les alertes compteraient donc.
+- Des limites de débit et de rafale **par zone** s'appliquent à tous les destinataires,
+  vérifiés compris, et peuvent rendre des erreurs de débit sous forte rafale (chiffres
+  non publiés).
+
+Source : <https://developers.cloudflare.com/email-service/api/send-emails/workers-api/> (2026-11-30).
+
 - Erreurs du binding utiles au Worker : `E_SENDER_NOT_VERIFIED` (expéditeur hors
   `allowed_sender_addresses`), `E_SENDER_DOMAIN_NOT_AVAILABLE` (domaine non onboardé),
-  `E_RATE_LIMIT_EXCEEDED`, `E_DAILY_LIMIT_EXCEEDED`, `E_RECIPIENT_SUPPRESSED`. Le Worker
-  ne journalise que ce code (`{"evt":"email_echoue","genre":…,"code":…}`).
+  `E_EMAIL_SENDING_NOT_READY` (onboarding en cours), `E_RATE_LIMIT_EXCEEDED`,
+  `E_DAILY_LIMIT_EXCEEDED`, `E_RECIPIENT_SUPPRESSED`. Le Worker ne journalise que ce code
+  (`{"evt":"email_echoue","genre":…,"code":…}`).
 
 Source : <https://developers.cloudflare.com/email-service/configuration/send-bindings/> (2026-12-17).
 
