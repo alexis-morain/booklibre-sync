@@ -1,7 +1,8 @@
 # booklibre-sync : deux environnements, sans ressource ni secret commun (Y20).
-# Chacun a sa base D1 et son binding d'envoi. Le seul secret, CODE_PEPPER, se
-# pose par `node scripts/poser-secrets.mjs <sandbox|reel>` (qui appelle
-# `wrangler secret put`), jamais ici (Y21) ; chaque pose en tire un neuf.
+# Chacun a sa base D1, son bucket R2 et son binding d'envoi. Les secrets
+# (CODE_PEPPER, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) se posent par
+# `node scripts/poser-secrets.mjs <sandbox|reel>` (qui appelle
+# `wrangler secret put`), jamais ici (Y21).
 #
 # Le niveau racine ne porte aucune variable : sans `--env`, MODE manque et le
 # Worker rend 503 partout (Y20).
@@ -38,16 +39,29 @@ EXPEDITEUR = "no-reply@booklibre.app"
 # Où vont les alertes à 80 % des plafonds globaux (Y9) : une adresse du
 # domaine, redirigée chez Alexis par Email Routing.
 ALERTE_DESTINATAIRE = "alerts@booklibre.app"
+# L'API S3 du bucket des photos, pour les URL présignées (Y28) : le compte
+# Cloudflare (Alex Projects) et le nom du bucket, qui doit suivre MODE.
+R2_ACCOUNT_ID = "c1ff7348bd271fe738eea4467e6d4d88"
+R2_BUCKET = "booklibre-sync-sandbox"
 
 [env.sandbox.triggers]
-# Purges et effacements en attente, chaque jour à 03:00 UTC.
-crons = ["0 3 * * *"]
+# Toutes les 15 minutes : réservations expirées, orphelins de u/, effacements
+# en attente (Y32). Chaque jour à 03:00 UTC : purges, effacements,
+# réconciliation des photos (Y31).
+crons = ["*/15 * * * *", "0 3 * * *"]
 
 [[env.sandbox.d1_databases]]
 binding = "DB"
 database_name = "booklibre-sync-sandbox"
 database_id = "b7591aa0-6805-4327-b73a-85381bb7563d"
 migrations_dir = "migrations"
+
+# Le bucket des photos (Y25), privé, juridiction eu : ni r2.dev, ni domaine,
+# ni CORS, ni versionnement, ni réplication (relevé le 22/12).
+[[env.sandbox.r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "booklibre-sync-sandbox"
+jurisdiction = "eu"
 
 # Le binding d'envoi propre au Worker sync (Y22) : un seul expéditeur permis.
 [[env.sandbox.send_email]]
@@ -68,15 +82,22 @@ MODE = "reel"
 CONDITIONS_VERSION = "2026-12-22"
 EXPEDITEUR = "no-reply@booklibre.app"
 ALERTE_DESTINATAIRE = "alerts@booklibre.app"
+R2_ACCOUNT_ID = "c1ff7348bd271fe738eea4467e6d4d88"
+R2_BUCKET = "booklibre-sync-reel"
 
 [env.reel.triggers]
-crons = ["0 3 * * *"]
+crons = ["*/15 * * * *", "0 3 * * *"]
 
 [[env.reel.d1_databases]]
 binding = "DB"
 database_name = "booklibre-sync-reel"
 database_id = "3ac3333c-b6e9-48a0-b98b-365ad1552f26"
 migrations_dir = "migrations"
+
+[[env.reel.r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "booklibre-sync-reel"
+jurisdiction = "eu"
 
 [[env.reel.send_email]]
 name = "EMAIL"

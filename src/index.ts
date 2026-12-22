@@ -3,7 +3,7 @@
 
 import type { Env } from "./config";
 import type { Dependances } from "./contexte";
-import { CRON_JOUR, passageDuJour } from "./crons";
+import { CRON_JOUR, CRON_QUART, passageDuJour, passageDuQuart } from "./crons";
 import { traiter } from "./routes";
 
 function dependances(attendre: (p: Promise<unknown>) => void): Dependances {
@@ -21,6 +21,7 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const deps = dependances((p) => ctx.waitUntil(p));
     if (controller.cron === CRON_JOUR) await passageDuJour(env, deps);
+    else if (controller.cron === CRON_QUART) await passageDuQuart(env, deps);
     else deps.journal(JSON.stringify({ cron: "inconnu" }));
   },
 } satisfies ExportedHandler<Env>;

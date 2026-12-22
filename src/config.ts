@@ -11,6 +11,14 @@ export interface Env {
   CODE_PEPPER?: unknown;
   /** Le binding `send_email` propre au Worker sync (Y22). */
   EMAIL?: SendEmail;
+  /** Le bucket des photos, juridiction `eu` (Y25). */
+  PHOTOS?: R2Bucket;
+  /** Le compte Cloudflare et le bucket, pour l'API S3 des URL présignées. */
+  R2_ACCOUNT_ID?: unknown;
+  R2_BUCKET?: unknown;
+  /** Le jeton R2 limité au bucket de l'environnement (secrets). */
+  R2_ACCESS_KEY_ID?: unknown;
+  R2_SECRET_ACCESS_KEY?: unknown;
 }
 
 export type Mode = "sandbox" | "reel";
@@ -22,6 +30,15 @@ export interface Config {
   expediteur: string;
   alerteDestinataire: string | null;
   email: SendEmail;
+  photos: R2Bucket;
+  r2: ConfigR2;
+}
+
+export interface ConfigR2 {
+  accountId: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
 }
 
 /** Les plafonds de départ du §2 de la note S-s0 : des valeurs de départ, pas
@@ -62,6 +79,46 @@ export const SUPPRESSIONS_GARDEES_J = 365;
 /** Comptes effacés par passage du cron. */
 export const EFFACEMENTS_PAR_PASSAGE = 50;
 
+/** Les photos (§2 de la note S-s0, Y29 à Y36). Octets en puissances de dix,
+ *  comme on les annonce : 5 Go, 100 Mo, 500 Go. */
+export const PHOTOS = {
+  /** Le quota d'un compte : utilisé + réservé. */
+  quotaCompte: 5_000_000_000,
+  /** Le plafond global au lancement (Y33) : 503 au-delà, alerte à 80 %. */
+  plafondGlobal: 500_000_000_000,
+  /** Une photo (Y36). */
+  tailleMax: 100_000_000,
+  /** Un lot de `begin` et de `commit`. */
+  lotBegin: 100,
+  lotCommit: 100,
+  /** Un lot de `urls`. */
+  lotUrls: 50,
+  /** Photos annoncées par heure et par compte (Y34). */
+  annonceesHeure: 600,
+  /** URL GET signées par heure et par compte (Y34). */
+  urlsHeure: 2000,
+  /** La réservation d'un envoi (Y32). */
+  reservationS: 2 * 3600,
+  /** Le bail d'un `commit` sur un envoi : bien plus que la vérification de
+   *  100 Mo, et il ne rallonge jamais une réservation de plus que lui. */
+  bailCommitS: 15 * 60,
+  /** L'URL PUT (Y28) et les URL GET (§2). */
+  urlPutS: 30 * 60,
+  urlGetS: 15 * 60,
+  /** Ce qu'un `commit` relit au plus en une requête : le reste du lot est
+   *  rendu `deferred`, à renvoyer. Borne le temps et le CPU d'une requête. */
+  octetsParCommit: 500_000_000,
+  /** Un objet provisoire plus vieux est un orphelin (Y32). */
+  orphelinS: 3 * 3600,
+  /** Les opérations R2 (listes et suppressions) d'un passage de cron : sous
+   *  la limite de sous-requêtes d'une invocation, le reste au passage suivant. */
+  operationsR2ParPassage: 300,
+  /** Les pages de 1 000 clés que la réconciliation du jour lit au plus. */
+  pagesReconciliation: 100,
+  /** Les envois expirés relâchés par passage du cron. */
+  expiresParPassage: 200,
+} as const;
+
 const EMAIL_DU_DOMAINE = /^[a-z0-9.-]{1,64}@booklibre\.app$/;
 
 /** Lit et vérifie toute la configuration, ou rend null. */
@@ -74,6 +131,19 @@ export function lireConfig(env: Env): Config | null {
   const alerte = env.ALERTE_DESTINATAIRE;
   const alerteDestinataire = alerte === undefined ? null : typeof alerte === "string" && EMAIL_DU_DOMAINE.test(alerte) ? alerte : undefined;
   const email = env.EMAIL && typeof env.EMAIL.send === "function" ? env.EMAIL : null;
-  if (!mode || !poivre || !conditionsVersion || !expediteur || alerteDestinataire === undefined || !email || !env.DB) return null;
-  return { mode, poivre, conditionsVersion, expediteur, alerteDestinataire, email };
+  const photos = env.PHOTOS && typeof env.PHOTOS.get === "function" ? env.PHOTOS : null;
+  const r2 = lireR2(env);
+  if (!mode || !poivre || !conditionsVersion || !expediteur || alerteDestinataire === undefined || !email || !env.DB || !photos || !r2) return null;
+  // Le bucket nommé suit l'environnement : le sandbox ne signe jamais vers le réel (Y20).
+  if (r2.bucket !== `booklibre-sync-${mode}`) return null;
+  return { mode, poivre, conditionsVersion, expediteur, alerteDestinataire, email, photos, r2 };
+}
+
+function lireR2(env: Env): ConfigR2 | null {
+  const chaine = (v: unknown, motif: RegExp) => (typeof v === "string" && motif.test(v) ? v : null);
+  const accountId = chaine(env.R2_ACCOUNT_ID, /^[0-9a-f]{32}$/);
+  const bucket = chaine(env.R2_BUCKET, /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/);
+  const accessKeyId = chaine(env.R2_ACCESS_KEY_ID, /^[0-9a-f]{32}$/);
+  const secretAccessKey = chaine(env.R2_SECRET_ACCESS_KEY, /^[0-9a-f]{64}$/);
+  return accountId && bucket && accessKeyId && secretAccessKey ? { accountId, bucket, accessKeyId, secretAccessKey } : null;
 }

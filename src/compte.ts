@@ -19,6 +19,7 @@ import {
   sha256Hex,
   traceSuppression,
 } from "./ident";
+import { prefixeCompte, type Stockage } from "./stockage";
 import { ajouter, lire, prendre, prendreIntervalle, rendre, trancheHeure, trancheJour, type Compteur } from "./plafonds";
 
 export type TypeDefi = "connexion" | "suppression";
@@ -237,13 +238,42 @@ export async function authentifier(c: Ctx, req: Request): Promise<Session | null
 }
 
 /**
- * Les étapes d'effacement hors D1, dans l'ordre, avant les lignes D1 : le
- * stockage R2 des photos et des albums s'y ajoutera (S-s3, S-s4). Une étape
- * qui lève arrête l'effacement : le compte reste `suppression_demandee` et
- * le cron reprend.
+ * Les étapes d'effacement hors D1, dans l'ordre, avant les lignes D1. Une
+ * étape qui lève arrête l'effacement : le compte reste `suppression_demandee`
+ * et le cron reprend. `ETAPES_EFFACEMENT` porte les étapes fixes (les tests y
+ * ajoutent une panne) ; l'effacement R2 se compose par `etapesEffacement`,
+ * qui a besoin du bucket.
  */
 export type EtapeEffacement = (db: D1Database, accountId: string) => Promise<void>;
 export const ETAPES_EFFACEMENT: EtapeEffacement[] = [];
+
+/** Les opérations R2 qu'un effacement peut encore faire dans cette
+ *  invocation (listes et suppressions), partagées entre les comptes. */
+export interface Budget {
+  restant: number;
+}
+
+/** L'effacement de tout `a/<id>/` et `u/<id>/`, par lots de 1 000 clés (§2
+ *  point 8 de S-s3). Budget épuisé : lève, et le cron reprend là où la liste
+ *  en est (les clés effacées ne reviennent pas). */
+export function effacerStockage(stockage: Stockage, budget: Budget): EtapeEffacement {
+  return async (_db, accountId) => {
+    for (const prefixe of prefixeCompte(accountId)) {
+      for (;;) {
+        if (budget.restant < 2) throw new Error("effacement R2 à reprendre");
+        budget.restant -= 1;
+        const { objets } = await stockage.lister(prefixe);
+        if (objets.length === 0) break;
+        budget.restant -= 1;
+        await stockage.supprimer(objets.map((o) => o.cle));
+      }
+    }
+  };
+}
+
+export function etapesEffacement(stockage: Stockage, budget: Budget): EtapeEffacement[] {
+  return [effacerStockage(stockage, budget), ...ETAPES_EFFACEMENT];
+}
 
 /** Efface un compte en `suppression_demandee` (Y24) : les étapes, puis ses
  *  sessions, ses défis et sa ligne, et la trace HMAC de son identifiant. Vrai
@@ -257,6 +287,8 @@ export async function effacerCompte(db: D1Database, poivre: string, accountId: s
   for (const etape of etapes) await etape(db, accountId);
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE account_id = ?").bind(accountId),
+    db.prepare("DELETE FROM envois WHERE account_id = ?").bind(accountId),
+    db.prepare("DELETE FROM photos WHERE account_id = ?").bind(accountId),
     db.prepare("DELETE FROM challenges WHERE email = ?").bind(a.email),
     db.prepare("DELETE FROM accounts WHERE account_id = ? AND state = 'suppression_demandee'").bind(accountId),
     db.prepare("INSERT INTO suppressions (account_hmac, efface_le) VALUES (?, ?) ON CONFLICT (account_hmac) DO NOTHING").bind(
