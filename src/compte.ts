@@ -181,10 +181,15 @@ export async function signalerNouvelAppareil(c: Ctx, email: string, appareil: st
 }
 
 /** Une session neuve (Y15) : le jeton n'est rendu qu'une fois, la base ne
- *  garde que son SHA-256. Au-delà de vingt, la plus ancienne tombe. */
-export async function ouvrirSession(c: Ctx, accountId: string, appareil: string, plateforme: Plateforme): Promise<string> {
+ *  garde que son SHA-256. Une session par appareil : si l'app présente encore
+ *  son ancien jeton (`Authorization`, même expiré, tant qu'il est connu), cette
+ *  session-là tombe dans la même transaction (arbitrage du 22/12). Sinon, au-delà
+ *  de vingt, la plus ancienne tombe. */
+export async function ouvrirSession(c: Ctx, accountId: string, appareil: string, plateforme: Plateforme, ancien: string | null): Promise<string> {
   const jeton = jetonNeuf();
   await c.db.batch([
+    // Détenir le jeton suffit à le révoquer, quel que soit son compte.
+    c.db.prepare("DELETE FROM sessions WHERE jeton_sha256 = ?").bind(ancien ? await sha256Hex(ancien) : ""),
     c.db
       .prepare("INSERT INTO sessions (jeton_sha256, account_id, appareil, plateforme, cree_le, last_used) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(await sha256Hex(jeton), accountId, appareil, plateforme, c.iso, c.iso),

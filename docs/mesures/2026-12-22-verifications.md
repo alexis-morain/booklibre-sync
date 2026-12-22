@@ -74,8 +74,11 @@ Source : <https://developers.cloudflare.com/d1/reference/time-travel/> (2026-12-
   `DELETE /v1/account` (`ctx.waitUntil`), et au plus tard au cron du jour suivant si cela
   échoue : la dernière trace D1 disparaît donc **30 à 31 jours** après la demande. La
   promesse « effacé sous 30 jours » tient pour l'effacement immédiat, pas pour le repli
-  du cron ; la page doit le dire ainsi (« effacé de la base aussitôt, des sauvegardes
-  automatiques sous 30 jours ») ou promettre 31 jours.
+  du cron.
+- **Tranché le 22/12 (session principale)** : rien à coder. La page de S-s5 reprend
+  cette phrase exacte :
+
+  > effacé aussitôt de la base ; les sauvegardes automatiques s'effacent d'elles-mêmes au plus 31 jours après la demande
 
 ## Délivrabilité (Y23)
 

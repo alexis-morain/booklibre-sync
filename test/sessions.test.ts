@@ -113,6 +113,57 @@ describe("Y16 : une, toutes, la liste", () => {
   });
 });
 
+describe("une session par appareil (arbitrage du 22/12)", () => {
+  async function reconnecter(b: ReturnType<typeof banc>, a: string, ancien: string | null) {
+    const s = await b.appel("POST", "/v1/auth/start", { email: a });
+    const { challenge_id } = (await s.json()) as { challenge_id: string };
+    const v = await b.appel("POST", "/v1/auth/verify", { challenge_id, code: b.dernierCode(a), ...APPAREIL }, ancien ? porteur(ancien) : {});
+    expect(v.status).toBe(200);
+    return ((await v.json()) as { token: string }).token;
+  }
+  const compterSessions = () => env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first<number>("n");
+
+  it("reconnexion avec l'ancien jeton : une seule session, l'ancien jeton rend 401", async () => {
+    const b = banc();
+    const ancien = await connecter(b, "a@exemple.fr");
+    avancer(b, 61);
+    const neuf = await reconnecter(b, "a@exemple.fr", ancien);
+    expect(await compterSessions()).toBe(1);
+    const r = await b.appel("GET", "/v1/sessions", undefined, porteur(ancien));
+    expect(r.status).toBe(401);
+    expect(await r.text()).toBe(NON_AUTH);
+    expect((await b.appel("GET", "/v1/sessions", undefined, porteur(neuf))).status).toBe(200);
+  });
+
+  it("même expiré, l'ancien jeton connu est remplacé", async () => {
+    const b = banc();
+    const ancien = await connecter(b, "a@exemple.fr");
+    avancer(b, 91 * 86_400);
+    // Expiré mais encore en base : aucune requête ni cron ne l'a effacé.
+    expect(await compterSessions()).toBe(1);
+    await reconnecter(b, "a@exemple.fr", ancien);
+    expect(await compterSessions()).toBe(1);
+    const reste = await env.DB.prepare("SELECT jeton_sha256 FROM sessions").first<string>("jeton_sha256");
+    expect(reste).not.toBe(await sha256Hex(ancien));
+  });
+
+  it("sans ancien jeton, une session de plus", async () => {
+    const b = banc();
+    const ancien = await connecter(b, "a@exemple.fr");
+    avancer(b, 61);
+    await reconnecter(b, "a@exemple.fr", null);
+    expect(await compterSessions()).toBe(2);
+    expect((await b.appel("GET", "/v1/sessions", undefined, porteur(ancien))).status).toBe(200);
+  });
+
+  it("un jeton inconnu ou mal formé en Authorization ne gêne pas la connexion", async () => {
+    const b = banc();
+    const jeton = await reconnecter(b, "a@exemple.fr", `bls1_${"A".repeat(43)}`);
+    expect(jeton).toMatch(/^bls1_/);
+    expect(await compterSessions()).toBe(1);
+  });
+});
+
 describe("Y19 : l'account_id ne vient que de la session", () => {
   it("un account_id dans un corps est refusé (schéma fermé)", async () => {
     const b = banc();

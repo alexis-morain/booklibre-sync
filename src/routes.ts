@@ -16,7 +16,7 @@ import {
 } from "./compte";
 import { lireAppareil, lireLangue, lirePlateforme, normaliserEmail } from "./entrees";
 import { codeRefuse, indisponible, introuvable, json, lireCorps, nonAuthentifie, requeteInvalide, seulement, vide } from "./http";
-import { compteNeuf } from "./ident";
+import { compteNeuf, jetonPresente } from "./ident";
 
 type Geste = (c: Ctx, req: Request) => Promise<Response>;
 
@@ -33,7 +33,8 @@ const start: Geste = async (c, req) => {
   return r instanceof Response ? r : json(202, { challenge_id: r.challengeId });
 };
 
-/** POST /v1/auth/verify : le code contre un jeton de session. */
+/** POST /v1/auth/verify : le code contre un jeton de session. L'app qui se
+ *  reconnecte présente son ancien jeton en `Authorization` : il est révoqué. */
 const verify: Geste = async (c, req) => {
   const lu = await lireCorps(req);
   if (!lu.ok) return lu.reponse;
@@ -87,7 +88,7 @@ const verify: Geste = async (c, req) => {
       .bind(c.cfg.conditionsVersion, c.iso, accountId, c.cfg.conditionsVersion)
       .run();
   }
-  const jeton = await ouvrirSession(c, accountId, appareil, plateforme);
+  const jeton = await ouvrirSession(c, accountId, appareil, plateforme, jetonPresente(req));
   if (!nouveau) await signalerNouvelAppareil(c, essai.email, appareil, plateforme, langue);
   return json(200, { token: jeton, new_account: nouveau });
 };
