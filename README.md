@@ -17,7 +17,7 @@ All bodies are JSON (`application/json`, 4 KB at most, closed schemas). Sessions
 | Route | Auth | Body | Answer |
 |---|---|---|---|
 | `POST /v1/auth/start` | – | `email`, `lang?` (`fr`, `en`) | `202 {challenge_id}`, whether the account exists or not |
-| `POST /v1/auth/verify` | – | `challenge_id`, `code`, `device_name`, `platform` (`macos`, `windows`, `ios`), `accept_terms`, `lang?` | `200 {token, new_account}` |
+| `POST /v1/auth/verify` | old token, optional: revoked | `challenge_id`, `code`, `device_name`, `platform` (`macos`, `windows`, `ios`), `accept_terms`, `lang?` | `200 {token, new_account}` |
 | `GET /v1/sessions` | yes | – | `200 {sessions: [{device_name, platform, created_at, last_used_at, current}]}` |
 | `DELETE /v1/session` | yes | – | `204`, this session only |
 | `DELETE /v1/sessions` | yes | – | `204`, every session of the account |
