@@ -79,7 +79,8 @@ Variables in `wrangler.toml`, per environment: `MODE`, `CONDITIONS_VERSION`,
 environment's bucket, Object Read & Write), set by:
 
 ```sh
-R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… node scripts/poser-secrets.mjs sandbox   # or reel
+node scripts/poser-secrets.mjs sandbox                                          # CODE_PEPPER, drawn fresh
+R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… node scripts/poser-secrets.mjs sandbox --r2   # the R2 pair; same with reel
 ```
 
 Any missing or malformed value: every route answers 503.

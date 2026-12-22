@@ -7,14 +7,15 @@ Modèle de code : `~/Developer/booklibre-relais` (privé), qu'on ne modifie pas 
 
 ## Où on en est
 
-S-s2 : le compte (e-mail + code, sessions, suppression). Rien n'est déployé ni créé
-chez Cloudflare : les `database_id` de `wrangler.toml` sont à zéro jusqu'au geste Y62.
-Photos (S-s3), albums (S-s4), cycle de vie à six mois et pages (S-s5) restent à faire ;
-`ETAPES_EFFACEMENT` (`src/compte.ts`) attend l'effacement R2.
+S-s2 : le compte (e-mail + code, sessions, suppression), en ligne au sandbox. S-s3 : les
+photos (begin → PUT présigné → commit vérifié, GET présignés, quota 5 Go, crons des
+orphelins et de la réconciliation, effacement R2 du compte), testées en local, pas
+déployées. D1 et buckets R2 `eu` créés le 22/12 (`docs/mesures/2026-12-22-sandbox-en-ligne.md`).
+Albums (S-s4), cycle de vie à six mois et pages (S-s5) restent à faire.
 
 ## Les modules
 
-- `src/routes.ts` : les huit routes, le contrôle de cohérence (503 sans configuration
+- `src/routes.ts` : les douze routes, le contrôle de cohérence (503 sans configuration
   entière), une ligne de journal par requête (route et statut, rien d'autre).
 - `src/compte.ts` : défis (codes), essais, sessions, effacement d'un compte.
 - `src/plafonds.ts` : compteurs D1 atomiques (UPSERT … RETURNING), rendus au refus.
@@ -22,7 +23,11 @@ Photos (S-s3), albums (S-s4), cycle de vie à six mois et pages (S-s5) restent �
 - `src/entrees.ts` : e-mail normalisé, nom d'appareil, plateforme, langue.
 - `src/courriels.ts` : les trois e-mails, FR et EN, texte brut sans lien.
 - `src/config.ts` : variables lues strictement, plafonds et durées en constantes.
-- `src/crons.ts` : purges du jour et effacements en attente.
+- `src/photos.ts` : `begin`, `commit`, `urls`, `quota` ; réservation en un UPDATE.
+- `src/stockage.ts` : clés construites (Y27), URL présignées et copie S3 (`aws4fetch`).
+- `src/signatures.ts` : liste blanche des formats, relevée dans le moteur (source en tête).
+- `src/crons.ts` : 15 min (expirés, orphelins `u/`, effacements) ; 03:00 (purges,
+  effacements, réconciliation D1 ↔ R2).
 
 ## Le gate
 
@@ -33,9 +38,12 @@ gestion, dans `git ls-files` ; `.dev.vars` doit être ignoré). Un fichier neuf 
 
 ## Secrets
 
-Un seul, `CODE_PEPPER`, par `node scripts/poser-secrets.mjs dev-vars|sandbox|reel` :
-chaque pose en tire un neuf, jamais affiché. Les codes, les clés des compteurs et la
-trace des comptes effacés en dérivent par HMAC étiqueté.
+`CODE_PEPPER`, par `node scripts/poser-secrets.mjs dev-vars|sandbox|reel` : chaque pose
+en tire un neuf, jamais affiché. Les codes, les clés des compteurs et la trace des comptes
+effacés en dérivent par HMAC étiqueté. `R2_ACCESS_KEY_ID` et `R2_SECRET_ACCESS_KEY` (jeton
+R2 limité au bucket de l'environnement) par la même commande suivie de `--r2`, lus dans
+l'environnement. `R2_ACCOUNT_ID` et `R2_BUCKET` sont des variables de `wrangler.toml` ;
+`R2_BUCKET` doit valoir `booklibre-sync-<MODE>`, sinon 503.
 
 ## Pièges
 
@@ -47,5 +55,10 @@ trace des comptes effacés en dérivent par HMAC étiqueté.
 - `new Headers` retire les espaces de bord d'une valeur : `Bearer <jeton> ` passe.
 - Un code qui sert sort d'abord (`used = 1`), puis la création de compte se compte :
   sinon une course de vérifications prend plusieurs places du plafond.
+- miniflare n'a pas d'API S3 : la copie passe par `deps.transportR2`, simulée dans
+  `test/aide.ts` (`fauxS3`) ; un PUT présigné se simule en écrivant dans `env.PHOTOS`.
+- La date de dépôt d'un objet R2 local est l'heure réelle, pas l'horloge du banc.
+- D1 borne à 100 paramètres liés : les lots passent par `json_each(?)`.
+- Un `DigestStream` abandonné rejette `digest` : la promesse se tient d'avance.
 - Un fichier source ne porte jamais un caractère bidi ou invisible en clair : l'écrire
   en échappement `\uXXXX`.
