@@ -112,6 +112,9 @@ export interface Reconciliation {
   objets: number;
   /** Objets de `a/` d'un compte qui n'existe plus : effacés. */
   effaces: number;
+  /** Comptes dont la réservation dépassait la somme de leurs envois vivants,
+   *  sans `begin` depuis 2 h : ramenée à cette somme (seule correction). */
+  reserves: number;
   /** La liste de `a/` est-elle allée au bout dans son budget ? */
   complete: boolean;
 }
@@ -132,8 +135,25 @@ export async function reconcilier(c: Ctx, pages: number): Promise<Reconciliation
             OR a.octets_reserves <> COALESCE((SELECT SUM(taille) FROM envois e WHERE e.account_id = a.account_id), 0)`,
       )
       .first<number>("n")) ?? 0;
+  // Une réservation sans envoi (isolat tué entre la réservation et l'insertion
+  // des envois, Y29) ne se rendrait jamais : le cron rend envoi par envoi. Elle
+  // se ramène à la somme des envois vivants, à la baisse seulement, pour un
+  // compte sans synchronisation depuis 2 h (un `begin` écrit last_sync_at dans
+  // le batch de ses envois). Fenêtre résiduelle : un `begin` en vol à la
+  // milliseconde du passage ; au pire une réservation sous-comptée d'un lot.
+  const reserves =
+    (
+      await c.db
+        .prepare(
+          `UPDATE accounts SET octets_reserves = COALESCE((SELECT SUM(taille) FROM envois e WHERE e.account_id = accounts.account_id), 0)
+           WHERE octets_reserves > COALESCE((SELECT SUM(taille) FROM envois e WHERE e.account_id = accounts.account_id), 0)
+             AND (last_sync_at IS NULL OR last_sync_at <= ?)`,
+        )
+        .bind(plus(c.maintenant, -PHOTOS.reservationS))
+        .run()
+    ).meta.changes ?? 0;
   const recent = new Date(c.maintenant.getTime() - 3600 * 1000);
-  const r: Reconciliation = { compteurs, objets: 0, effaces: 0, complete: false };
+  const r: Reconciliation = { compteurs, objets: 0, effaces: 0, reserves, complete: false };
   const vus: string[] = [];
 
   const juger = async (compte: string, objets: Map<string, { octets: number; depose: Date }>) => {
@@ -207,7 +227,7 @@ export async function passageDuJour(env: Env, deps: Dependances): Promise<void> 
   const { effaces, reportes } = await effacementsEnAttente(c, { restant: PHOTOS.operationsR2ParPassage });
   const rec = await reconcilier(c, PHOTOS.pagesReconciliation);
   const alertes = [];
-  if (rec.compteurs || rec.objets) alertes.push("ecart_stockage");
+  if (rec.compteurs || rec.objets || rec.reserves) alertes.push("ecart_stockage");
   if (!rec.complete) alertes.push("reconciliation_incomplete");
   await signalerAlertes(c, alertes);
   deps.journal(

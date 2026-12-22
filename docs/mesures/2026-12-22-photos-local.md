@@ -1,6 +1,6 @@
 # Les photos en local (S-s3, 22/12)
 
-`npm run check` : 131 tests verts (dont 66 du compte), scan des secrets à zéro.
+`npm run check` : 134 tests verts (dont 66 du compte), scan des secrets à zéro.
 `wrangler deploy --dry-run --env sandbox|reel` : 72,9 Kio, liaison `PHOTOS` sur le
 bucket de l'environnement en juridiction `eu`. Rien n'est déployé.
 

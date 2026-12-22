@@ -108,8 +108,9 @@ it, `commit` checks everything again.
 Every 15 minutes: expired reservations released and their uploads deleted, orphans of
 `u/` older than 3 hours deleted, pending account deletions advanced. Every day at 03:00
 UTC: D1 purges, pending deletions, and the reconciliation (quota counters against the sum
-of rows, `a/` against the `photos` table), which alerts on any gap and fixes nothing but
-the objects of an account that no longer exists.
+of rows, `a/` against the `photos` table), which alerts on any gap and fixes only two things:
+the objects of an account that no longer exists, and a reservation larger than the
+account's open uploads after two hours without a sync.
 
 ## License
 

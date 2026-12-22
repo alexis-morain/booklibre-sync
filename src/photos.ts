@@ -7,7 +7,7 @@
 import { PHOTOS } from "./config";
 import { signalerAlertes, type Session } from "./compte";
 import { plus, type Ctx } from "./contexte";
-import { indisponible, json, lireCorps, requeteInvalide, seulement, tropDeDemandes } from "./http";
+import { indisponible, json, lireCorps, nonAuthentifie, requeteInvalide, seulement, tropDeDemandes } from "./http";
 import { cleDuJour, hex } from "./ident";
 import { prendre, rendre, trancheHeure, trancheJour } from "./plafonds";
 import { formatDe, OCTETS_DE_TETE } from "./signatures";
@@ -132,9 +132,13 @@ export async function begin(c: Ctx, s: Session, req: Request): Promise<Response>
       .first();
     if (!reserve) {
       await rendre(c.db, prise.prises);
-      const pris =
-        (await c.db.prepare("SELECT octets_utilises + octets_reserves AS n FROM accounts WHERE account_id = ?").bind(s.accountId).first<number>("n")) ?? 0;
-      const disponible = Math.max(0, PHOTOS.quotaCompte - pris);
+      const etat = await c.db
+        .prepare("SELECT octets_utilises + octets_reserves AS n, state FROM accounts WHERE account_id = ?")
+        .bind(s.accountId)
+        .first<{ n: number; state: string }>();
+      // Un compte qui vient de demander sa suppression : ni quota ni alerte.
+      if (!etat || etat.state !== "actif") return nonAuthentifie();
+      const disponible = Math.max(0, PHOTOS.quotaCompte - etat.n);
       if (total <= disponible) {
         await signalerAlertes(c, ["stockage_global"]);
         return indisponible();
@@ -240,6 +244,22 @@ async function verifierEnvoi(c: Ctx, accountId: string, uploadId: string): Promi
     .bind(plus(c.maintenant, PHOTOS.bailCommitS), uploadId, accountId, c.iso)
     .first<{ sha256: string; taille: number }>();
   if (!pris) return { state: "unknown" };
+  // Une exception (flux R2 rompu, liaison en panne) ne laisse jamais l'envoi
+  // tenu : il revient en `attente`, et `begin` peut le reprendre.
+  try {
+    return await verifierPris(c, accountId, uploadId, pris);
+  } catch {
+    await c.db
+      .prepare("UPDATE envois SET etat = 'attente' WHERE upload_id = ? AND etat = 'verification'")
+      .bind(uploadId)
+      .run()
+      .catch(() => {});
+    c.deps.journal(JSON.stringify({ evt: "commit_exception" }));
+    return { state: "retry" };
+  }
+}
+
+async function verifierPris(c: Ctx, accountId: string, uploadId: string, pris: { sha256: string; taille: number }): Promise<Issue> {
   const provisoire = cleProvisoire(accountId, uploadId);
   const tient = "EXISTS (SELECT 1 FROM envois WHERE upload_id = ? AND etat = 'verification')";
   const lacher = () => c.db.prepare("UPDATE envois SET etat = 'attente' WHERE upload_id = ? AND etat = 'verification'").bind(uploadId).run();

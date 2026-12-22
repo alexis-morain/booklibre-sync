@@ -300,6 +300,61 @@ describe("Y30 : le commit vérifie tout", () => {
   });
 });
 
+describe("Y30 : une exception pendant le commit", () => {
+  it("rend retry et laisse l'envoi en attente : begin le reprend, rien de réservé deux fois", async () => {
+    const vrai = env.PHOTOS!;
+    let panne = true;
+    const photos = {
+      get: async (k: string) => {
+        if (panne) throw new Error("flux R2 rompu");
+        return vrai.get(k);
+      },
+      head: (k: string) => vrai.head(k),
+      put: (k: string, v: ArrayBuffer | Uint8Array) => vrai.put(k, v),
+      delete: (k: string | string[]) => vrai.delete(k),
+      list: (o: R2ListOptions) => vrai.list(o),
+    } as unknown as R2Bucket;
+    const b = banc({ PHOTOS: photos });
+    const a = await compteAvecPhotos(b);
+    const photo = octets(2000, 30);
+    const item = [{ sha256: await empreinte(photo), size: 2000 }];
+    const r = (await (await annoncer(b, a.jeton, item)).json()) as Debut;
+    await deposer(r.photos[0]!, photo);
+    const c = await b.appel("POST", "/v1/photos/commit", { upload_ids: [r.photos[0]!.upload_id] }, porteur(a.jeton));
+    expect(c.status).toBe(200);
+    expect(((await c.json()) as Fin).results[0]!.state).toBe("retry");
+    expect(await env.DB.prepare("SELECT etat FROM envois").first<string>("etat")).toBe("attente");
+    expect(b.journal).toContain(JSON.stringify({ evt: "commit_exception" }));
+    const r2 = (await (await annoncer(b, a.jeton, item)).json()) as Debut;
+    expect(r2.photos[0]!.upload_id).toBe(r.photos[0]!.upload_id);
+    expect((await compte(a.id))!.r).toBe(2000);
+    panne = false;
+    const c2 = (await (await b.appel("POST", "/v1/photos/commit", { upload_ids: [r.photos[0]!.upload_id] }, porteur(a.jeton))).json()) as Fin;
+    expect(c2.results[0]!.state).toBe("ready");
+  });
+});
+
+describe("begin pour un compte qui vient de demander sa suppression", () => {
+  it("401, ni 503 ni alerte de plafond global", async () => {
+    const b = banc();
+    const a = await compteAvecPhotos(b);
+    await env.DB.prepare("UPDATE accounts SET state = 'suppression_demandee'").run();
+    const { begin } = await import("../src/photos");
+    const { creerCtx } = await import("../src/contexte");
+    const { lireConfig } = await import("../src/config");
+    const ctx = creerCtx(lireConfig(b.env)!, env.DB, { maintenant: () => new Date(b.horloge.maintenant), journal: () => {}, attendre: () => {}, transportR2: b.s3.transport });
+    const req = new Request("https://sync.test/v1/photos/begin", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ photos: [{ sha256: "1".repeat(64), size: 10 }] }),
+    });
+    const r = await begin(ctx, { accountId: a.id, jetonSha256: "x", email: "a@exemple.fr" }, req);
+    expect(r.status).toBe(401);
+    expect(b.email.envoyes.filter((m) => m.to === "alerts@booklibre.app")).toEqual([]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM alertes").first<number>("n")).toBe(0);
+  });
+});
+
 describe("Y19 : IDOR", () => {
   it("l'envoi de A, commis par B : « unknown », comme un identifiant au hasard ; rien ne bouge chez A", async () => {
     const b = banc();

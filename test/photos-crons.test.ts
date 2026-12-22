@@ -91,7 +91,7 @@ describe("Y31 : la réconciliation du jour", () => {
     await monter(b, a.jeton, [octets(1000, 1), octets(2000, 2)]);
     b.horloge.maintenant = new Date(Date.now() + 2 * 3600_000);
     await b.cron();
-    expect(dernier(b, "0 3 * * *").reconciliation).toEqual({ compteurs: 0, objets: 0, effaces: 0, complete: true });
+    expect(dernier(b, "0 3 * * *").reconciliation).toEqual({ compteurs: 0, objets: 0, effaces: 0, reserves: 0, complete: true });
     expect(b.email.envoyes.filter((m) => m.to === "alerts@booklibre.app")).toEqual([]);
   });
 
@@ -107,10 +107,26 @@ describe("Y31 : la réconciliation du jour", () => {
     await env.PHOTOS!.put(`a/hors-motif`, octets(10, 9));
     b.horloge.maintenant = new Date(Date.now() + 2 * 3600_000);
     await b.cron();
-    expect(dernier(b, "0 3 * * *").reconciliation).toEqual({ compteurs: 1, objets: 4, effaces: 0, complete: true });
+    expect(dernier(b, "0 3 * * *").reconciliation).toEqual({ compteurs: 1, objets: 4, effaces: 0, reserves: 0, complete: true });
     const alerte = b.email.envoyes.find((m) => m.to === "alerts@booklibre.app");
     expect(alerte!.subject).toContain("ecart_stockage");
     expect((await env.PHOTOS!.list({ prefix: "a/" })).objects.length).toBe(4);
+  });
+
+  it("une réservation sans envoi, sans begin depuis 2 h, revient à la somme des envois vivants", async () => {
+    const b = banc();
+    const a = await compteAvecPhotos(b);
+    const photo = octets(1000, 1);
+    await annoncer(b, a.jeton, [{ sha256: await empreinte(photo), size: 1000 }]);
+    // L'isolat tué entre la réservation et l'insertion des envois : 5 000 de trop.
+    await env.DB.prepare("UPDATE accounts SET octets_reserves = octets_reserves + 5000").run();
+    // Moins de 2 h après le dernier begin : rien n'est touché.
+    avancer(b, 3600);
+    expect((await reconcilier(await ctx(b), 10)).reserves).toBe(0);
+    expect(await reserve(a.id)).toBe(6000);
+    avancer(b, 3600);
+    expect((await reconcilier(await ctx(b), 10)).reserves).toBe(1);
+    expect(await reserve(a.id)).toBe(1000);
   });
 
   it("un objet de moins d'une heure n'est pas jugé (un commit copie avant d'écrire sa ligne)", async () => {
