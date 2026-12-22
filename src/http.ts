@@ -49,19 +49,20 @@ export function indisponible(): Response {
 
 export type Lu = { ok: true; corps: Record<string, unknown> } | { ok: false; reponse: Response };
 
-/** Lit un corps JSON : `application/json` exigé (415), 4 Ko au plus (413),
+/** Lit un corps JSON : `application/json` exigé (415), 4 Ko au plus (413 ;
+ *  les lots de photos ont leur propre borne, `max`),
  *  un objet JSON en UTF-8 valide (400), sans BOM ni blanc autre que ceux de
  *  JSON (pas de `.trim()`, qui avalerait une espace insécable). Une clé en
  *  double garde la dernière valeur (JSON.parse) : le schéma fermé borne l'effet. `__proto__` reste une clé propre
  *  (JSON.parse ne touche pas au prototype) et `seulement` la refuse. Un corps vide
  *  vaut `{}`. */
-export async function lireCorps(req: Request): Promise<Lu> {
+export async function lireCorps(req: Request, max = CORPS_MAX): Promise<Lu> {
   const type = req.headers.get("content-type") ?? "";
   if (!/^application\/json\s*(;\s*charset=utf-8\s*)?$/i.test(type)) {
     return { ok: false, reponse: json(415, { error: "json_required" }) };
   }
   const annonce = Number(req.headers.get("content-length") ?? "0");
-  if (!(annonce <= CORPS_MAX)) return { ok: false, reponse: json(413, { error: "body_too_large" }) };
+  if (!(annonce <= max)) return { ok: false, reponse: json(413, { error: "body_too_large" }) };
   const morceaux: Uint8Array[] = [];
   let total = 0;
   if (req.body) {
@@ -70,7 +71,7 @@ export async function lireCorps(req: Request): Promise<Lu> {
       const { done, value } = await lecteur.read();
       if (done) break;
       total += value.byteLength;
-      if (total > CORPS_MAX) {
+      if (total > max) {
         await lecteur.cancel();
         return { ok: false, reponse: json(413, { error: "body_too_large" }) };
       }

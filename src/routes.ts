@@ -1,19 +1,23 @@
-// Les huit routes de S-s2, et rien d'autre (photos et albums : S-s3, S-s4).
+// Les huit routes du compte (S-s2) et les quatre des photos (S-s3) ; les
+// albums viendront en S-s4.
 // Aucun CORS (Y18) : une requête OPTIONS est une route inconnue.
 
-import { lireConfig, type Env } from "./config";
+import { lireConfig, PHOTOS, type Env } from "./config";
 import { creerCtx, type Ctx, type Dependances } from "./contexte";
 import {
   authentifier,
   demanderCode,
   effacerCompte,
   essayerCode,
+  etapesEffacement,
   ipDe,
   ouvrirSession,
   prendreCreation,
   prendreVerification,
   signalerNouvelAppareil,
+  type Session,
 } from "./compte";
+import * as photos from "./photos";
 import { lireAppareil, lireLangue, lirePlateforme, normaliserEmail } from "./entrees";
 import { codeRefuse, indisponible, introuvable, json, lireCorps, nonAuthentifie, requeteInvalide, seulement, vide } from "./http";
 import { compteNeuf, jetonPresente } from "./ident";
@@ -70,7 +74,15 @@ const verify: Geste = async (c, req) => {
   if (nouveau) {
     // Un compte dont la suppression attend son effacement : il s'efface
     // d'abord, puis l'adresse recommence à zéro.
-    if (existant) await effacerCompte(c.db, c.cfg.poivre, existant.account_id, c.iso);
+    if (existant) {
+      // L'effacement R2 d'un gros compte peut demander plusieurs passages :
+      // tant qu'il n'est pas fini, l'adresse attend (503), le cron avance.
+      try {
+        await effacerCompte(c.db, c.cfg.poivre, existant.account_id, c.iso, etapesEffacement(c.stockage, { restant: PHOTOS.operationsR2ParPassage }));
+      } catch {
+        return indisponible();
+      }
+    }
     await c.db
       .prepare(
         `INSERT INTO accounts (account_id, email, cree_le, last_sync_at, state, conditions_version, conditions_acceptees_le)
@@ -163,7 +175,7 @@ const supprimer: Geste = async (c, req) => {
     c.db.prepare("DELETE FROM sessions WHERE account_id = ?").bind(s.accountId),
   ]);
   c.deps.attendre(
-    effacerCompte(c.db, c.cfg.poivre, s.accountId, c.iso).catch(() => c.deps.journal(JSON.stringify({ evt: "effacement_reporte" }))),
+    effacerCompte(c.db, c.cfg.poivre, s.accountId, c.iso, etapesEffacement(c.stockage, { restant: PHOTOS.operationsR2ParPassage })).catch(() => c.deps.journal(JSON.stringify({ evt: "effacement_reporte" }))),
   );
   return json(202, { state: "deletion_requested" });
 };
@@ -180,6 +192,15 @@ const toucher: Geste = async (c, req) => {
   return json(200, { last_sync_at: c.iso });
 };
 
+/** Les routes de photos : une session, puis le geste (`photos.ts`). */
+function avecSession(geste: (c: Ctx, s: Session, req: Request) => Promise<Response>): Geste {
+  return async (c, req) => {
+    const s = await authentifier(c, req);
+    if (!s) return nonAuthentifie();
+    return geste(c, s, req);
+  };
+}
+
 const ROUTES: Record<string, Geste> = {
   "POST /v1/auth/start": start,
   "POST /v1/auth/verify": verify,
@@ -189,6 +210,10 @@ const ROUTES: Record<string, Geste> = {
   "POST /v1/account/delete/start": suppressionStart,
   "DELETE /v1/account": supprimer,
   "POST /v1/sync/touch": toucher,
+  "POST /v1/photos/begin": avecSession(photos.begin),
+  "POST /v1/photos/commit": avecSession(photos.commit),
+  "POST /v1/photos/urls": avecSession(photos.urls),
+  "GET /v1/quota": avecSession((c, s) => photos.quota(c, s)),
 };
 
 /** Une requête : le contrôle de cohérence (Y20), la route, une ligne de

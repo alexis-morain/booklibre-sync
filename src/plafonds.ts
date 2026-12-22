@@ -13,6 +13,8 @@ export interface Compteur {
   limite: number;
   /** Plafond global : 503 au lieu de 429, et alerte à 80 % (Y9). */
   global?: string;
+  /** Les places prises d'un coup (un lot de photos) ; une par défaut. */
+  pas?: number;
 }
 
 export function trancheHeure(maintenant: Date): string {
@@ -24,20 +26,21 @@ export function trancheJour(maintenant: Date): string {
 
 /** Prend une place ; rend le nouveau compte, ou null au plafond. */
 async function prendreUn(db: D1Database, c: Compteur, iso: string): Promise<number | null> {
+  const pas = c.pas ?? 1;
   const r = await db
     .prepare(
-      `INSERT INTO compteurs (cle, tranche, n, cree_le) VALUES (?, ?, 1, ?)
-       ON CONFLICT (cle, tranche) DO UPDATE SET n = n + 1 WHERE n < ?
+      `INSERT INTO compteurs (cle, tranche, n, cree_le) SELECT ?1, ?2, ?3, ?4 WHERE ?3 <= ?5
+       ON CONFLICT (cle, tranche) DO UPDATE SET n = n + excluded.n WHERE n + excluded.n <= ?5
        RETURNING n`,
     )
-    .bind(c.cle, c.tranche, iso, c.limite)
+    .bind(c.cle, c.tranche, pas, iso, c.limite)
     .first<number>("n");
   return r ?? null;
 }
 
 export async function rendre(db: D1Database, prises: readonly Compteur[]): Promise<void> {
   if (prises.length === 0) return;
-  await db.batch(prises.map((c) => db.prepare("UPDATE compteurs SET n = n - 1 WHERE cle = ? AND tranche = ? AND n > 0").bind(c.cle, c.tranche)));
+  await db.batch(prises.map((c) => db.prepare("UPDATE compteurs SET n = MAX(0, n - ?) WHERE cle = ? AND tranche = ?").bind(c.pas ?? 1, c.cle, c.tranche)));
 }
 
 export type Prise =
