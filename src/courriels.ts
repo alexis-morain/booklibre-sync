@@ -1,15 +1,27 @@
-// Les e-mails à l'utilisateur (Y7, Y17, Y24) : texte brut, français ou
-// anglais, sans lien ni pixel. Ils partent après la réponse
-// (`ctx.waitUntil`) : le temps de réponse ne dépend pas de l'envoi. Un échec
-// d'envoi s'écrit au journal par son code d'erreur, jamais par l'adresse.
+// Les e-mails à l'utilisateur (Y7, Y17, Y24) : texte et HTML (multipart),
+// français ou anglais, sans pixel ni ressource à charger. Le texte sert les
+// lecteurs texte et l'accessibilité ; le HTML porte la DA
+// (`src/courriels/gabarit.ts`). Les e-mails de code n'ont aucun lien (Q13).
+// Rendu et envoi se font après la réponse (`ctx.waitUntil`) : le temps de
+// réponse n'en dépend pas. Un échec d'envoi s'écrit au journal par son code
+// d'erreur, jamais par l'adresse.
 
 import type { Langue } from "./entrees";
 import type { Mode } from "./config";
+import { blocCode, dateHtml, echapper, lignes, nettoyer, page, para } from "./courriels/gabarit";
+import { redigerRappel, type Rappel } from "./courriels/rappels";
 
 export type Courriel =
   | { genre: "code_connexion"; code: string }
   | { genre: "code_suppression"; code: string }
-  | { genre: "nouvel_appareil"; appareil: string; plateforme: string; quand: string };
+  | { genre: "nouvel_appareil"; appareil: string; plateforme: string; quand: string }
+  | Rappel;
+
+export interface Redige {
+  subject: string;
+  text: string;
+  html: string;
+}
 
 const PLATEFORMES: Record<string, string> = { macos: "Mac", windows: "Windows", ios: "iPhone" };
 
@@ -18,7 +30,109 @@ function quandLisible(iso: string): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 }
 
-export function rediger(c: Courriel, langue: Langue): { subject: string; text: string } {
+/** L'heure en HTML : « 22 décembre 2026, 10:01 UTC ». */
+function quandHtml(iso: string, langue: Langue): string {
+  return `${dateHtml(iso, langue)}, ${iso.slice(11, 16)}\u00a0UTC`;
+}
+
+export function rediger(c: Courriel, langue: Langue): Redige {
+  switch (c.genre) {
+    case "rappel_j30":
+    case "rappel_j7":
+    case "copie_effacee":
+      return redigerRappel(c, langue);
+  }
+  const { subject, text } = redigerTexte(c, langue);
+  return { subject, text, html: redigerHtml(c, langue) };
+}
+
+type CourrielCompte = Exclude<Courriel, Rappel>;
+
+function redigerHtml(c: CourrielCompte, langue: Langue): string {
+  const plateforme = (p: string) => echapper(PLATEFORMES[p] ?? p);
+  if (langue === "en") {
+    switch (c.genre) {
+      case "code_connexion":
+        return page({
+          langue,
+          titre: "Your sign-in code",
+          apercu: "It works once, for 10 minutes.",
+          corps:
+            para("To sign in to Booklibre sync, type this code in the app:", false, "0 0 8px") +
+            blocCode(c.code) +
+            para("It works once, for 10 minutes. Never share it.") +
+            para("If you did not ask for it, ignore this message: nobody can sign in without this code.", true, "0"),
+          pourquoi: "You get this message because a sign-in code was requested for this address.",
+        });
+      case "code_suppression":
+        return page({
+          langue,
+          titre: "Confirm the deletion of your account",
+          apercu: "It works once, for 10 minutes.",
+          corps:
+            para("Someone signed in to your Booklibre account asked to delete it. Your code to confirm:", false, "0 0 8px") +
+            blocCode(c.code) +
+            para("It works once, for 10 minutes. Once confirmed, the copy on the server is erased; nothing on your devices is touched.") +
+            para("If you did not ask for it, ignore this message and sign out all devices from the app.", true, "0"),
+          pourquoi: "You get this message because the deletion of your Booklibre account was requested.",
+        });
+      case "nouvel_appareil":
+        return page({
+          langue,
+          titre: "A new device signed in",
+          apercu: echapper(`${c.appareil} signed in to your Booklibre account.`),
+          corps:
+            para("A new device signed in to your Booklibre account:", false, "0 0 8px") +
+            lignes([{ gauche: `<strong><bdi>${echapper(c.appareil)}</bdi></strong>`, droite: plateforme(c.plateforme) }]) +
+            para(`Signed in on ${quandHtml(c.quand, langue)}.`, true) +
+            para("If it was you, there is nothing to do.", false, "0 0 8px") +
+            para("If not, open Booklibre, Sync, and sign out all devices.", false, "0"),
+          pourquoi: "You get this message each time a new device signs in to your Booklibre account.",
+        });
+    }
+  }
+  switch (c.genre) {
+    case "code_connexion":
+      return page({
+        langue,
+        titre: "Votre code de connexion",
+        apercu: "Il sert une fois, pendant 10 minutes.",
+        corps:
+          para("Pour vous connecter à la synchronisation Booklibre, tapez ce code dans l’app&nbsp;:", false, "0 0 8px") +
+          blocCode(c.code) +
+          para("Il sert une fois, pendant 10 minutes. Ne le donnez à personne.") +
+          para("Si vous n’avez rien demandé, ignorez ce message&nbsp;: personne ne peut se connecter sans ce code.", true, "0"),
+        pourquoi: "Vous recevez ce message parce qu’un code de connexion a été demandé pour cette adresse.",
+      });
+    case "code_suppression":
+      return page({
+        langue,
+        titre: "Confirmer la suppression de votre compte",
+        apercu: "Il sert une fois, pendant 10 minutes.",
+        corps:
+          para("Une personne connectée à votre compte Booklibre a demandé à le supprimer. Votre code pour confirmer&nbsp;:", false, "0 0 8px") +
+          blocCode(c.code) +
+          para("Il sert une fois, pendant 10 minutes. Une fois confirmé, la copie du serveur est effacée&nbsp;; rien n’est touché sur vos appareils.") +
+          para("Si vous n’avez rien demandé, ignorez ce message et déconnectez tous les appareils depuis l’app.", true, "0"),
+        pourquoi: "Vous recevez ce message parce que la suppression de votre compte Booklibre a été demandée.",
+      });
+    case "nouvel_appareil":
+      return page({
+        langue,
+        titre: "Un nouvel appareil s’est connecté",
+        apercu: echapper(`${c.appareil} s’est connecté à votre compte Booklibre.`),
+        corps:
+          para("Un nouvel appareil s’est connecté à votre compte Booklibre&nbsp;:", false, "0 0 8px") +
+          lignes([{ gauche: `<strong><bdi>${echapper(c.appareil)}</bdi></strong>`, droite: plateforme(c.plateforme) }]) +
+          para(`Connecté le ${quandHtml(c.quand, langue)}.`, true) +
+          para("Si c’était vous, il n’y a rien à faire.", false, "0 0 8px") +
+          para("Sinon, ouvrez Booklibre, Synchronisation, et déconnectez tous les appareils.", false, "0"),
+        pourquoi: "Vous recevez ce message à chaque nouvel appareil connecté à votre compte Booklibre.",
+      });
+  }
+}
+
+function redigerTexte(c: CourrielCompte, langue: Langue): { subject: string; text: string } {
   if (langue === "en") {
     switch (c.genre) {
       case "code_connexion":
@@ -46,7 +160,7 @@ export function rediger(c: Courriel, langue: Langue): { subject: string; text: s
           subject: "A new device signed in to your Booklibre account",
           text:
             `A new device signed in to your Booklibre account:\n\n` +
-            `    ${c.appareil} (${PLATEFORMES[c.plateforme] ?? c.plateforme}), ${quandLisible(c.quand)}\n\n` +
+            `    ${nettoyer(c.appareil)} (${nettoyer(PLATEFORMES[c.plateforme] ?? c.plateforme)}), ${quandLisible(c.quand)}\n\n` +
             `If it was you, there is nothing to do.\n` +
             `If not, open Booklibre, Sync, and sign out all devices.\n\n` +
             `Booklibre\n`,
@@ -79,7 +193,7 @@ export function rediger(c: Courriel, langue: Langue): { subject: string; text: s
         subject: "Un nouvel appareil s'est connecté à votre compte Booklibre",
         text:
           `Un nouvel appareil s'est connecté à votre compte Booklibre :\n\n` +
-          `    ${c.appareil} (${PLATEFORMES[c.plateforme] ?? c.plateforme}), ${quandLisible(c.quand)}\n\n` +
+          `    ${nettoyer(c.appareil)} (${nettoyer(PLATEFORMES[c.plateforme] ?? c.plateforme)}), ${quandLisible(c.quand)}\n\n` +
           `Si c'était vous, il n'y a rien à faire.\n` +
           `Sinon, ouvrez Booklibre, Synchronisation, et déconnectez tous les appareils.\n\n` +
           `Booklibre\n`,
@@ -94,11 +208,14 @@ export interface Envoi {
   journal: (ligne: string) => void;
 }
 
-/** Envoie un e-mail ; ne lève jamais. Au sandbox, le sujet le dit. */
+/** Envoie un e-mail en texte et HTML ; ne lève jamais. Au sandbox, le sujet
+ *  le dit. Le rendu attend le tour suivant de la boucle : il se fait dans
+ *  `ctx.waitUntil`, après la réponse, jamais sur son chemin (Y7). */
 export async function envoyer(e: Envoi, a: string, c: Courriel, langue: Langue): Promise<void> {
-  const { subject, text } = rediger(c, langue);
   try {
-    await e.binding.send({ from: e.de, to: a, subject: e.mode === "sandbox" ? `[sandbox] ${subject}` : subject, text });
+    await scheduler.wait(0);
+    const { subject, text, html } = rediger(c, langue);
+    await e.binding.send({ from: e.de, to: a, subject: e.mode === "sandbox" ? `[sandbox] ${subject}` : subject, text, html });
   } catch (err) {
     const code = typeof err === "object" && err !== null && "code" in err && typeof err.code === "string" ? err.code : "exception";
     e.journal(JSON.stringify({ evt: "email_echoue", genre: c.genre, code: /^[A-Z_]{1,64}$/.test(code) ? code : "exception" }));

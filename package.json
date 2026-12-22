@@ -7,7 +7,8 @@
   "scripts": {
     "check": "tsc --noEmit && vitest run && node scripts/scan-secrets.mjs",
     "test": "vitest run",
-    "dev": "wrangler dev --env sandbox"
+    "dev": "wrangler dev --env sandbox",
+    "apercu-courriels": "node scripts/apercu-courriels.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.22.0",

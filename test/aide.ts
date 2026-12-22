@@ -11,6 +11,7 @@ export interface Envoye {
   to: string;
   subject: string;
   text: string;
+  html: string;
 }
 
 /** Une fausse liaison `send_email` : elle garde ce qu'on lui envoie. */

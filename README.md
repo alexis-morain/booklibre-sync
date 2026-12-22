@@ -112,6 +112,21 @@ of rows, `a/` against the `photos` table), which alerts on any gap and fixes onl
 the objects of an account that no longer exists, and a reservation larger than the
 account's open uploads after two hours without a sync.
 
+## E-mails
+
+Every e-mail leaves as text and HTML. The text part is the reference (plain-text
+readers, screen readers); the HTML part carries the Booklibre look: tables and inline
+styles, 560 px, the system font, a dark mode through `color-scheme`, no image, no
+script, no remote resource, no tracking. The brand mark is drawn with table cells, so
+nothing is fetched when a message is opened. Code e-mails hold no link at all. Every
+variable value (device name, album title) is escaped, and invisible or bidi characters
+become U+FFFD. Templates live in `src/courriels.ts` and `src/courriels/`; the six-month
+reminders (`rappel_j30`, `rappel_j7`, `copie_effacee`) are ready but not sent yet.
+
+```sh
+npm run apercu-courriels   # every e-mail, FR and EN, as .html and .txt in apercus/ (ignored)
+```
+
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.
