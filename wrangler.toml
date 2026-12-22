@@ -6,9 +6,10 @@
 # Le niveau racine ne porte aucune variable : sans `--env`, MODE manque et le
 # Worker rend 503 partout (Y20).
 #
-# Rien de ceci n'est encore créé chez Cloudflare (S-s2, aucun déploiement) :
-# les `database_id` à zéro se remplacent par ceux des bases créées en
-# juridiction `eu` (geste Y62 d'Alexis).
+# Les `database_id` sont ceux des bases créées le 22/12 en juridiction `eu`
+# (`wrangler d1 info` : jurisdiction eu, région EEUR). Buckets R2
+# `booklibre-sync-sandbox` et `booklibre-sync-reel`, juridiction `eu`, créés le
+# même jour pour S-s3.
 
 name = "booklibre-sync"
 main = "src/index.ts"
@@ -45,7 +46,7 @@ crons = ["0 3 * * *"]
 [[env.sandbox.d1_databases]]
 binding = "DB"
 database_name = "booklibre-sync-sandbox"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "b7591aa0-6805-4327-b73a-85381bb7563d"
 migrations_dir = "migrations"
 
 # Le binding d'envoi propre au Worker sync (Y22) : un seul expéditeur permis.
@@ -74,7 +75,7 @@ crons = ["0 3 * * *"]
 [[env.reel.d1_databases]]
 binding = "DB"
 database_name = "booklibre-sync-reel"
-database_id = "00000000-0000-0000-0000-000000000001"
+database_id = "3ac3333c-b6e9-48a0-b98b-365ad1552f26"
 migrations_dir = "migrations"
 
 [[env.reel.send_email]]
