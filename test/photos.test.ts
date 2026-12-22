@@ -348,7 +348,7 @@ describe("begin pour un compte qui vient de demander sa suppression", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ photos: [{ sha256: "1".repeat(64), size: 10 }] }),
     });
-    const r = await begin(ctx, { accountId: a.id, jetonSha256: "x", email: "a@exemple.fr" }, req);
+    const r = await begin(ctx, { accountId: a.id, jetonSha256: "x", email: "a@exemple.fr", appareil: "Mac d'essai", plateforme: "macos" }, req);
     expect(r.status).toBe(401);
     expect(b.email.envoyes.filter((m) => m.to === "alerts@booklibre.app")).toEqual([]);
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM alertes").first<number>("n")).toBe(0);

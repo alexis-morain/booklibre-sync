@@ -38,7 +38,7 @@ export interface Quota {
   photos: number;
 }
 
-async function lireQuota(c: Ctx, accountId: string): Promise<Quota> {
+export async function lireQuota(c: Ctx, accountId: string): Promise<Quota> {
   const r = await c.db
     .prepare(
       `SELECT octets_utilises AS u, octets_reserves AS r, (SELECT COUNT(*) FROM photos WHERE account_id = ?1) AS n
@@ -50,11 +50,11 @@ async function lireQuota(c: Ctx, accountId: string): Promise<Quota> {
 }
 
 /** Tout appel réussi aux routes de photos est une synchronisation (Q24, Y45). */
-function synchronise(c: Ctx, accountId: string): D1PreparedStatement {
+export function synchronise(c: Ctx, accountId: string): D1PreparedStatement {
   return c.db.prepare("UPDATE accounts SET last_sync_at = ? WHERE account_id = ?").bind(c.iso, accountId);
 }
 
-async function compteurDuCompte(c: Ctx, quoi: string, accountId: string, limite: number, pas: number) {
+export async function compteurDuCompte(c: Ctx, quoi: string, accountId: string, limite: number, pas: number) {
   const jour = trancheJour(c.maintenant);
   return { cle: await cleDuJour(c.cfg.poivre, jour, `${quoi}:${accountId}`), tranche: trancheHeure(c.maintenant), limite, pas };
 }

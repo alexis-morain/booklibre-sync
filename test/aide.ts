@@ -27,7 +27,7 @@ export function fauxEmail(echoue = false): SendEmail & { envoyes: Envoye[] } {
   } as unknown as SendEmail & { envoyes: Envoye[] };
 }
 
-export const TABLES = ["sessions", "challenges", "envois", "photos", "accounts", "compteurs", "suppressions", "alertes"];
+export const TABLES = ["sessions", "challenges", "envois", "album_versions", "albums", "photos", "accounts", "compteurs", "suppressions", "alertes"];
 
 /** Vide la base et le bucket local. */
 export async function viderBase(): Promise<void> {
@@ -237,4 +237,41 @@ export async function monter(b: Banc, jeton: string, corps: Uint8Array[]): Promi
   const c = await b.appel("POST", "/v1/photos/commit", { upload_ids: ids }, porteur(jeton));
   if (c.status !== 200) throw new Error(`commit : ${c.status}`);
   return ((await c.json()) as { results: { upload_id: string; state: string }[] }).results;
+}
+
+/** Un `album_id` de schéma 7 (UUID v4). */
+export const ALBUM_ID = "6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c";
+
+/** Une enveloppe `{ schema, refs, album }` qui cite ces photos. */
+export function enveloppe(refs: string[], album: Record<string, unknown> = {}, id = ALBUM_ID): { schema: number; refs: string[]; album: Record<string, unknown> } {
+  return {
+    schema: 7,
+    refs,
+    album: {
+      version: 7,
+      album_id: id,
+      title: "Corse, juin 2026",
+      trim_mm: { w: 210, h: 210 },
+      bleed_mm: 3,
+      spreads: [{ layout: "p1", slots: refs.map((_, i) => ({ src: `photos/p${i}.jpg`, caption: "Q: où ? Ajaccio, 1/2" })) }],
+      photos: Object.fromEntries(refs.map((r, i) => [`photos/p${i}.jpg`, r])),
+      ...album,
+    },
+  };
+}
+
+/** Un PUT d'album : `creer` pose `If-None-Match: *`, un nombre `If-Match`. */
+export async function poserAlbum(b: Banc, jeton: string, env: unknown, pre: "creer" | number | null, id = ALBUM_ID): Promise<Response> {
+  const entetes: Record<string, string> = { ...porteur(jeton) };
+  if (pre === "creer") entetes["if-none-match"] = "*";
+  else if (pre !== null) entetes["if-match"] = `"${pre}"`;
+  return b.appel("PUT", `/v1/albums/${id}`, env, entetes);
+}
+
+/** Des photos prêtes du compte : leurs empreintes. */
+export async function photosPretes(b: Banc, jeton: string, n: number, graine = 1): Promise<string[]> {
+  const corps = Array.from({ length: n }, (_, i) => octets(2000 + i, graine * 1000 + i));
+  const r = await monter(b, jeton, corps);
+  if (r.some((x) => x.state !== "ready")) throw new Error("photos pas prêtes");
+  return Promise.all(corps.map(empreinte));
 }

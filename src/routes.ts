@@ -1,5 +1,5 @@
-// Les huit routes du compte (S-s2) et les quatre des photos (S-s3) ; les
-// albums viendront en S-s4.
+// Les huit routes du compte (S-s2), les quatre des photos (S-s3) et les six
+// des albums (S-s4).
 // Aucun CORS (Y18) : une requête OPTIONS est une route inconnue.
 
 import { lireConfig, PHOTOS, type Env } from "./config";
@@ -18,11 +18,19 @@ import {
   type Session,
 } from "./compte";
 import * as photos from "./photos";
+import * as albums from "./albums";
+import { FORME_ALBUM } from "./stockage";
 import { lireAppareil, lireLangue, lirePlateforme, normaliserEmail } from "./entrees";
 import { codeRefuse, indisponible, introuvable, json, lireCorps, nonAuthentifie, requeteInvalide, seulement, vide } from "./http";
 import { compteNeuf, jetonPresente } from "./ident";
 
-type Geste = (c: Ctx, req: Request) => Promise<Response>;
+/** `id` : l'album du chemin, déjà passé à son motif ; `recherche` : la
+ *  chaîne de requête, permise à la seule route qui la lit. */
+interface Params {
+  id: string;
+  recherche: string;
+}
+type Geste = (c: Ctx, req: Request, p: Params) => Promise<Response>;
 
 /** POST /v1/auth/start : `202 { challenge_id }`, que le compte existe ou non
  *  (Y7). Le compte naît à la première vérification réussie. */
@@ -192,12 +200,12 @@ const toucher: Geste = async (c, req) => {
   return json(200, { last_sync_at: c.iso });
 };
 
-/** Les routes de photos : une session, puis le geste (`photos.ts`). */
-function avecSession(geste: (c: Ctx, s: Session, req: Request) => Promise<Response>): Geste {
-  return async (c, req) => {
+/** Les routes de photos et d'albums : une session, puis le geste. */
+function avecSession(geste: (c: Ctx, s: Session, req: Request, p: Params) => Promise<Response>): Geste {
+  return async (c, req, p) => {
     const s = await authentifier(c, req);
     if (!s) return nonAuthentifie();
-    return geste(c, s, req);
+    return geste(c, s, req, p);
   };
 }
 
@@ -214,24 +222,42 @@ const ROUTES: Record<string, Geste> = {
   "POST /v1/photos/commit": avecSession(photos.commit),
   "POST /v1/photos/urls": avecSession(photos.urls),
   "GET /v1/quota": avecSession((c, s) => photos.quota(c, s)),
+  "GET /v1/albums": avecSession((c, s) => albums.liste(c, s)),
+  "GET /v1/albums/{id}": avecSession((c, s, _req, p) => albums.lire(c, s, p.id, p.recherche)),
+  "PUT /v1/albums/{id}": avecSession((c, s, req, p) => albums.ecrireAlbum(c, s, p.id, req)),
+  "DELETE /v1/albums/{id}": avecSession((c, s, req, p) => albums.supprimerAlbum(c, s, p.id, req)),
+  "GET /v1/albums/{id}/versions": avecSession((c, s, _req, p) => albums.versions(c, s, p.id)),
+  "POST /v1/albums/{id}/ecarter": avecSession((c, s, req, p) => albums.ecarter(c, s, p.id, req)),
 };
+
+/** La seule route qui lit une chaîne de requête (`?version=n`). */
+const AVEC_RECHERCHE = new Set(["GET /v1/albums/{id}"]);
+
+/** Le nom de la route d'un chemin : tel quel, ou `{id}` à la place d'un
+ *  `album_id` bien formé (un identifiant hors motif est une route inconnue,
+ *  et le journal ne porte jamais l'identifiant, Y50). */
+function resoudre(methode: string, chemin: string): { nom: string; id: string } {
+  const m = /^\/v1\/albums\/([^/]+)(\/versions|\/ecarter)?$/.exec(chemin);
+  if (m && FORME_ALBUM.test(m[1]!)) return { nom: `${methode} /v1/albums/{id}${m[2] ?? ""}`, id: m[1]! };
+  return { nom: `${methode} ${chemin}`, id: "" };
+}
 
 /** Une requête : le contrôle de cohérence (Y20), la route, une ligne de
  *  journal qui ne porte que la route et le statut (Y50). */
 export async function traiter(req: Request, env: Env, deps: Dependances): Promise<Response> {
   const url = new URL(req.url);
-  const nom = `${req.method} ${url.pathname}`;
+  const { nom, id } = resoudre(req.method, url.pathname);
   const geste = Object.hasOwn(ROUTES, nom) ? ROUTES[nom] : undefined;
   const route = geste ? nom : "inconnue";
   const cfg = lireConfig(env);
   let reponse: Response;
   if (!cfg) {
     reponse = indisponible();
-  } else if (!geste || url.search !== "") {
+  } else if (!geste || (url.search !== "" && !AVEC_RECHERCHE.has(nom))) {
     reponse = introuvable();
   } else {
     try {
-      reponse = await geste(creerCtx(cfg, env.DB, deps), req);
+      reponse = await geste(creerCtx(cfg, env.DB, deps), req, { id, recherche: url.search });
     } catch {
       deps.journal(JSON.stringify({ route, evt: "exception" }));
       reponse = json(500, { error: "internal" });

@@ -21,6 +21,16 @@ export function cleProvisoire(accountId: string, uploadId: string): string {
   if (!FORME_COMPTE.test(accountId) || !FORME_ENVOI.test(uploadId)) throw new Error("clé provisoire mal formée");
   return `u/${accountId}/${uploadId}`;
 }
+/** L'`album_id` du schéma 7 : un UUID v4 en minuscules. */
+export const FORME_ALBUM = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** Une version d'album, immuable : son numéro et un aléa, pour qu'une écriture
+ *  qui perd ne touche jamais l'objet de celle qui gagne (Y39). */
+export function cleAlbum(accountId: string, albumId: string, version: number, alea: string): string {
+  if (!FORME_COMPTE.test(accountId) || !FORME_ALBUM.test(albumId) || !Number.isSafeInteger(version) || version < 1 || !FORME_ENVOI.test(alea)) {
+    throw new Error("clé d'album mal formée");
+  }
+  return `a/${accountId}/alb/${albumId}/${version}-${alea}.json`;
+}
 export function prefixeCompte(accountId: string): [string, string] {
   if (!FORME_COMPTE.test(accountId)) throw new Error("compte mal formé");
   return [`a/${accountId}/`, `u/${accountId}/`];
@@ -44,6 +54,8 @@ export interface Stockage {
   urlPut(cle: string, octets: number): Promise<Televersement>;
   urlGet(cle: string): Promise<string>;
   lire(cle: string): Promise<R2ObjectBody | null>;
+  /** Dépose des octets par la liaison (les versions d'album). */
+  ecrire(cle: string, octets: Uint8Array): Promise<void>;
   /** Copie côté serveur, seulement si la source a encore cet ETag. */
   copier(source: string, destination: string, etag: string): Promise<IssueCopie>;
   supprimer(cles: string[]): Promise<void>;
@@ -80,6 +92,9 @@ export function creerStockage(binding: R2Bucket, r2: ConfigR2, transport: typeof
     },
     urlGet: (cle) => presigner(cle, "GET", PHOTOS.urlGetS, {}),
     lire: (cle) => binding.get(cle),
+    async ecrire(cle, octets) {
+      await binding.put(cle, octets, { httpMetadata: { contentType: "application/json" } });
+    },
     async copier(source, destination, etag) {
       let r: Response;
       try {

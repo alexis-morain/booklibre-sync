@@ -11,11 +11,16 @@ S-s2 : le compte (e-mail + code, sessions, suppression), en ligne au sandbox. S-
 photos (begin → PUT présigné → commit vérifié, GET présignés, quota 5 Go, crons des
 orphelins et de la réconciliation, effacement R2 du compte), testées en local, pas
 déployées. D1 et buckets R2 `eu` créés le 22/12 (`docs/mesures/2026-12-22-sandbox-en-ligne.md`).
-Albums (S-s4), cycle de vie à six mois et pages (S-s5) restent à faire.
+S-s4 : les albums (versions immuables en R2, métadonnées en D1, `If-Match` obligatoire,
+412 avec appareil et heure, écart gardé 30 jours, photos ramassées 30 jours après la
+dernière version qui les cite), testés en local, pas déployés : migration `0003_albums.sql`
+à appliquer au sandbox avant le déploiement. Cycle de vie à six mois et pages (S-s5)
+restent à faire.
 
 ## Les modules
 
-- `src/routes.ts` : les douze routes, le contrôle de cohérence (503 sans configuration
+- `src/routes.ts` : les dix-huit routes (`{id}` d'album résolu au motif UUID v4, seule
+  la lecture d'un album accepte `?version=n`), le contrôle de cohérence (503 sans configuration
   entière), une ligne de journal par requête (route et statut, rien d'autre).
 - `src/compte.ts` : défis (codes), essais, sessions, effacement d'un compte.
 - `src/plafonds.ts` : compteurs D1 atomiques (UPSERT … RETURNING), rendus au refus.
@@ -29,8 +34,11 @@ Albums (S-s4), cycle de vie à six mois et pages (S-s5) restent à faire.
 - `src/photos.ts` : `begin`, `commit`, `urls`, `quota` ; réservation en un UPDATE.
 - `src/stockage.ts` : clés construites (Y27), URL présignées et copie S3 (`aws4fetch`).
 - `src/signatures.ts` : liste blanche des formats, relevée dans le moteur (source en tête).
+- `src/albums.ts` : enveloppe (Y37, Y38), écriture en un batch dont la première
+  instruction porte toutes les conditions (Y39 à Y43), écart (Q17), suppression, purge
+  des versions et ramassage des photos (`refs_n`, `liberee_le`, Y44).
 - `src/crons.ts` : 15 min (expirés, orphelins `u/`, effacements) ; 03:00 (purges,
-  effacements, réconciliation D1 ↔ R2).
+  effacements, albums, réconciliation D1 ↔ R2 photos et albums, comptes de références).
 
 ## Le gate
 
@@ -63,5 +71,10 @@ l'environnement. `R2_ACCOUNT_ID` et `R2_BUCKET` sont des variables de `wrangler.
 - La date de dépôt d'un objet R2 local est l'heure réelle, pas l'horloge du banc.
 - D1 borne à 100 paramètres liés : les lots passent par `json_each(?)`.
 - Un `DigestStream` abandonné rejette `digest` : la promesse se tient d'avance.
+- Les instructions d'un batch d'album qui suivent la première ne savent qu'elle a gagné
+  que par `albums.jeton` (l'aléa de la clé R2 de l'écriture), relu dans leur `WHERE` ;
+  on ne s'appuie pas sur `changes()` d'une instruction précédente.
+- L'enveloppe stockée est resérialisée (`JSON.stringify`) : une clé en double vue par
+  `JSON.parse` (dernière valeur) ne doit pas atteindre un client qui garderait la première.
 - Un fichier source ne porte jamais un caractère bidi ou invisible en clair : l'écrire
   en échappement `\uXXXX`.
