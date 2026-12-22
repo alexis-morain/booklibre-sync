@@ -20,7 +20,10 @@ Photos (S-s3), albums (S-s4), cycle de vie à six mois et pages (S-s5) restent �
 - `src/plafonds.ts` : compteurs D1 atomiques (UPSERT … RETURNING), rendus au refus.
 - `src/ident.ts` : aléa, HMAC, jetons `bls1_`, IP comptée (/64), clés salées du jour.
 - `src/entrees.ts` : e-mail normalisé, nom d'appareil, plateforme, langue.
-- `src/courriels.ts` : les trois e-mails, FR et EN, texte brut sans lien.
+- `src/courriels.ts` : les e-mails, FR et EN, en texte et HTML (multipart), sans lien dans
+  les codes ; `src/courriels/gabarit.ts` (coquille HTML, échappement, dates),
+  `src/courriels/rappels.ts` (J-30, J-7, copie effacée : prêts, pas branchés).
+  Aperçu : `npm run apercu-courriels` (dossier `apercus/`, ignoré).
 - `src/config.ts` : variables lues strictement, plafonds et durées en constantes.
 - `src/crons.ts` : purges du jour et effacements en attente.
 

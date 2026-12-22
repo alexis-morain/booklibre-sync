@@ -37,6 +37,7 @@ describe("Y7 : start ne dit pas si le compte existe", () => {
     const [m1, m2] = b.email.envoyes.slice(envoisAvant);
     expect(m1!.text.replace(/\d{6}/g, "")).toBe(m2!.text.replace(/\d{6}/g, ""));
     expect(m1!.subject.replace(/\d{6}/g, "")).toBe(m2!.subject.replace(/\d{6}/g, ""));
+    expect(m1!.html.replace(/\d{6}/g, "")).toBe(m2!.html.replace(/\d{6}/g, ""));
   });
 
   it("temps de réponse comparable (mesuré, médiane de 40 appels)", async () => {

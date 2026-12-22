@@ -43,6 +43,21 @@ npm run dev            # wrangler dev --env sandbox, local D1, e-mails simulated
 Without `--env`, `MODE` is missing and every route answers 503. Locally, e-mails are
 not sent: wrangler writes each text to `.wrangler/tmp/email/`.
 
+## E-mails
+
+Every e-mail leaves as text and HTML. The text part is the reference (plain-text
+readers, screen readers); the HTML part carries the Booklibre look: tables and inline
+styles, 560 px, the system font, a dark mode through `color-scheme`, no image, no
+script, no remote resource, no tracking. The brand mark is drawn with table cells, so
+nothing is fetched when a message is opened. Code e-mails hold no link at all. Every
+variable value (device name, album title) is escaped, and invisible or bidi characters
+become U+FFFD. Templates live in `src/courriels.ts` and `src/courriels/`; the six-month
+reminders (`rappel_j30`, `rappel_j7`, `copie_effacee`) are ready but not sent yet.
+
+```sh
+npm run apercu-courriels   # every e-mail, FR and EN, as .html and .txt in apercus/ (ignored)
+```
+
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.

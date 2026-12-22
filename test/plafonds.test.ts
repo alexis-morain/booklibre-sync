@@ -178,7 +178,7 @@ describe("Y17 : l'e-mail de nouvel appareil", () => {
     expect(m.subject).toBe("[sandbox] A new device signed in to your Booklibre account");
     expect(m.text).toContain("iPhone de Camille (iPhone), 2026-12-22 10:01 UTC");
     expect(m.text).not.toMatch(/https?:|www\./);
-    expect(Object.keys(m).sort()).toEqual(["from", "subject", "text", "to"]);
+    expect(Object.keys(m).sort()).toEqual(["from", "html", "subject", "text", "to"]);
   });
 
   it("compté dans les plafonds : au plafond de l'adresse, il ne part pas", async () => {
