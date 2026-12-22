@@ -222,14 +222,24 @@ export async function envoyer(e: Envoi, a: string, c: Courriel, langue: Langue):
   }
 }
 
-/** L'alerte d'un plafond global à 80 % (Y9), vers l'adresse d'alerte. */
+/** Les alertes qui ne sont pas un plafond (Y31). */
+const ALERTES_ECART: Record<string, string> = {
+  ecart_stockage:
+    "La réconciliation du jour a trouvé un écart entre D1 et R2 (compteur de quota ≠ somme des lignes, objet sans ligne, ligne sans objet ou taille différente). Le journal du cron donne les nombres ; rien n'a été corrigé.\n",
+  reconciliation_incomplete: "La réconciliation du jour n'a pas fini de lister le préfixe a/ dans son budget : relever PHOTOS.pagesReconciliation.\n",
+};
+
+/** L'alerte d'un plafond global à 80 % (Y9, Y33) ou d'un écart (Y31), vers
+ *  l'adresse d'alerte. */
 export async function envoyerAlerte(e: Envoi, a: string, genre: string): Promise<void> {
+  const prefixe = `[booklibre-sync${e.mode === "sandbox" ? " sandbox" : ""}]`;
+  const ecart = Object.hasOwn(ALERTES_ECART, genre) ? ALERTES_ECART[genre] : undefined;
   try {
     await e.binding.send({
       from: e.de,
       to: a,
-      subject: `[booklibre-sync${e.mode === "sandbox" ? " sandbox" : ""}] plafond à 80 % : ${genre}`,
-      text: `Le plafond global « ${genre} » a passé 80 % aujourd'hui (UTC). Au plafond, la route rend 503.\n`,
+      subject: ecart ? `${prefixe} ${genre}` : `${prefixe} plafond à 80 % : ${genre}`,
+      text: ecart ?? `Le plafond global « ${genre} » a passé 80 % aujourd'hui (UTC). Au plafond, la route rend 503.\n`,
     });
   } catch {
     e.journal(JSON.stringify({ evt: "alerte_email_echouee", genre }));

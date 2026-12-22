@@ -3,6 +3,7 @@
 
 import type { Config } from "./config";
 import type { Envoi } from "./courriels";
+import { creerStockage, type Stockage } from "./stockage";
 
 export interface Dependances {
   maintenant: () => Date;
@@ -10,6 +11,9 @@ export interface Dependances {
   journal: (ligne: string) => void;
   /** `ctx.waitUntil` du Worker : le travail après la réponse (Y7). */
   attendre: (p: Promise<unknown>) => void;
+  /** Le transport des appels S3 signés (la copie) : `fetch`, remplacé en
+   *  test, miniflare n'ayant pas d'API S3. */
+  transportR2?: typeof fetch;
 }
 
 export interface Ctx {
@@ -19,6 +23,7 @@ export interface Ctx {
   maintenant: Date;
   iso: string;
   envoi: Envoi;
+  stockage: Stockage;
 }
 
 export function creerCtx(cfg: Config, db: D1Database, deps: Dependances): Ctx {
@@ -30,6 +35,7 @@ export function creerCtx(cfg: Config, db: D1Database, deps: Dependances): Ctx {
     maintenant,
     iso: maintenant.toISOString(),
     envoi: { binding: cfg.email, de: cfg.expediteur, mode: cfg.mode, journal: deps.journal },
+    stockage: creerStockage(cfg.photos, cfg.r2, deps.transportR2),
   };
 }
 

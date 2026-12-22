@@ -19,6 +19,10 @@ const ROUTES: [string, string][] = [
   ["POST", "/v1/account/delete/start"],
   ["DELETE", "/v1/account"],
   ["POST", "/v1/sync/touch"],
+  ["POST", "/v1/photos/begin"],
+  ["POST", "/v1/photos/commit"],
+  ["POST", "/v1/photos/urls"],
+  ["GET", "/v1/quota"],
 ];
 
 describe("Y13 : l'e-mail normalisé", () => {
@@ -202,7 +206,20 @@ describe("Y18 : surface", () => {
 
 describe("Y20 : MODE absent ou configuration bancale, 503 partout", () => {
   it("chaque route, et le cron ne fait rien", async () => {
-    for (const surcharge of [{ MODE: undefined }, { MODE: "prod" }, { EMAIL: undefined }, { EXPEDITEUR: "no-reply@ailleurs.example" }, { CONDITIONS_VERSION: undefined }, { ALERTE_DESTINATAIRE: "x" }]) {
+    for (const surcharge of [
+      { MODE: undefined },
+      { MODE: "prod" },
+      { EMAIL: undefined },
+      { EXPEDITEUR: "no-reply@ailleurs.example" },
+      { CONDITIONS_VERSION: undefined },
+      { ALERTE_DESTINATAIRE: "x" },
+      { PHOTOS: undefined },
+      { R2_ACCESS_KEY_ID: undefined },
+      { R2_SECRET_ACCESS_KEY: "court" },
+      { R2_ACCOUNT_ID: "pas-un-compte" },
+      // Le sandbox qui signerait vers le bucket du réel.
+      { R2_BUCKET: "booklibre-sync-reel" },
+    ]) {
       const b = banc(surcharge);
       for (const [m, p] of ROUTES) {
         const r = await b.appel(m, p, m === "GET" ? undefined : {});
@@ -211,6 +228,8 @@ describe("Y20 : MODE absent ou configuration bancale, 503 partout", () => {
       }
       await b.cron();
       expect(b.journal.at(-1)).toBe(JSON.stringify({ cron: "0 3 * * *", etat: "indisponible" }));
+      await b.quart();
+      expect(b.journal.at(-1)).toBe(JSON.stringify({ cron: "*/15 * * * *", etat: "indisponible" }));
     }
   });
 
@@ -224,8 +243,17 @@ describe("Y20 : MODE absent ou configuration bancale, 503 partout", () => {
     expect(bases[0]![2]).not.toBe(bases[1]![2]);
     expect(s["env.sandbox.vars"]!.MODE).toBe('"sandbox"');
     expect(s["env.reel.vars"]!.MODE).toBe('"reel"');
-    // Aucun secret dans les variables : le poivre ne vit que dans `wrangler secret put`.
-    expect(wranglerToml).not.toMatch(/CODE_PEPPER\s*=/);
+    // Aucun secret dans les variables : le poivre et le jeton R2 ne vivent que dans `wrangler secret put`.
+    expect(wranglerToml).not.toMatch(/CODE_PEPPER\s*=|R2_ACCESS_KEY_ID\s*=|R2_SECRET_ACCESS_KEY\s*=/);
+    // Y25 : un bucket par environnement, juridiction eu, chacun nommé comme son R2_BUCKET.
+    const buckets = [...wranglerToml.matchAll(/\[\[env\.(\w+)\.r2_buckets\]\]\nbinding = "(\w+)"\nbucket_name = "([^"]+)"\njurisdiction = "(\w+)"/g)];
+    expect(buckets.map((x) => [x[1], x[2], x[3], x[4]])).toEqual([
+      ["sandbox", "PHOTOS", "booklibre-sync-sandbox", "eu"],
+      ["reel", "PHOTOS", "booklibre-sync-reel", "eu"],
+    ]);
+    expect(s["env.sandbox.vars"]!.R2_BUCKET).toBe('"booklibre-sync-sandbox"');
+    expect(s["env.reel.vars"]!.R2_BUCKET).toBe('"booklibre-sync-reel"');
+    expect(wranglerToml).not.toMatch(/^\[\[r2_buckets\]\]/m);
   });
 });
 
@@ -294,7 +322,7 @@ function sectionsToml(t: string): Record<string, Record<string, string>> {
       out[courante] ??= {};
       continue;
     }
-    const kv = l.match(/^([A-Za-z_]+)\s*=\s*(.*)$/);
+    const kv = l.match(/^([A-Za-z0-9_]+)\s*=\s*(.*)$/);
     if (kv) out[courante]![kv[1]!] = kv[2]!;
   }
   return out;
