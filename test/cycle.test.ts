@@ -669,6 +669,80 @@ describe("les retours du checker", () => {
     await jours(b, 3);
     expect(sujets(b).filter((s) => s === EFFACEE)).toHaveLength(1);
   });
+
+  it("« copie effacée » ne part jamais deux fois : l'app revient pendant l'envoi, un autre cron passe (Y46)", async () => {
+    const email = emailReglable();
+    const b = banc(PURGE, email);
+    const { jeton } = await echue(b);
+    let passe = false;
+    email.avant = async () => {
+      email.avant = null;
+      expect((await b.appel("GET", "/v1/quota", undefined, porteur(jeton))).status).toBe(200);
+      avancer(b, 1);
+      await b.quart();
+      passe = true;
+    };
+    await b.quart();
+    expect(passe).toBe(true);
+    await jours(b, 2);
+    expect(sujets(b).filter((s) => s === EFFACEE)).toHaveLength(1);
+  });
+
+  it("« copie effacée » dont le cron est tué juste après l'envoi : l'app revient, il ne repart pas ; relancé à la main, si", async () => {
+    for (const revient of [true, false]) {
+      await viderBase();
+      const base = baseAvec("UPDATE accounts SET videe_mail_du = NULL, envoi_pris_le = NULL");
+      const b = banc({ ...PURGE, DB: base.DB });
+      const { jeton } = await echue(b);
+      base.avant = () => Promise.reject(new Error("isolat tué"));
+      await b.quart().catch(() => {});
+      expect(base.avant).toBeNull();
+      const partis = () => sujets(b).filter((s) => s === EFFACEE).length;
+      expect(partis()).toBe(1);
+      avancer(b, 2 * 3600);
+      await b.quart();
+      if (revient) await b.appel("GET", "/v1/quota", undefined, porteur(jeton));
+      await jours(b, 2);
+      expect(partis()).toBe(1);
+      if (revient) continue;
+      await env.DB.prepare(sqlRelancer(A)).run();
+      await b.quart();
+      expect(partis()).toBe(2);
+    }
+  });
+
+  it("« copie effacée » refusé puis accepté : un échec rend le dû, même si l'app est revenue", async () => {
+    for (const code of ["E_DELIVERY_FAILED", "E_DAILY_LIMIT_EXCEEDED"]) {
+      await viderBase();
+      const email = emailReglable();
+      const b = banc(PURGE, email);
+      const { jeton } = await echue(b);
+      email.erreur = code;
+      await b.quart();
+      expect(await objets()).toBe(0);
+      expect(sujets(b), code).not.toContain(EFFACEE);
+      await b.appel("GET", "/v1/quota", undefined, porteur(jeton));
+      email.erreur = null;
+      await jours(b, 3);
+      expect(sujets(b).filter((s) => s === EFFACEE), code).toHaveLength(1);
+    }
+  });
+
+  it("« copie effacée » retenu par une suspension : la date annoncée est à venir", async () => {
+    const email = emailReglable();
+    const b = banc(PURGE, email);
+    const { id } = await echue(b);
+    email.erreur = "E_DAILY_LIMIT_EXCEEDED";
+    await b.quart();
+    email.erreur = null;
+    await env.DB.prepare(sqlGeler(id, "motif", b.horloge.maintenant.toISOString())).run();
+    await jours(b, 100);
+    await env.DB.prepare(sqlDegeler(id, b.horloge.maintenant.toISOString())).run();
+    await b.quart();
+    const mail = email.envoyes.find((m) => m.subject.endsWith(EFFACEE))!;
+    const date = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
+    expect(mail.text).toContain(date.format(new Date(b.horloge.maintenant.getTime() + 30 * J * 1000)));
+  });
 });
 
 describe("Y50 : dix erreurs provoquées, le journal relu", () => {

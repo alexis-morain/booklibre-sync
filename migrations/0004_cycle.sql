@@ -21,7 +21,7 @@ ALTER TABLE accounts ADD COLUMN envoi_echec_le TEXT;
 
 -- L'effacement en cours (un bail, à l'instant du passage qui le tient) : la
 -- synchronisation attend (503). Puis la copie effacée, et son e-mail encore dû
--- (l'instant de l'effacement, jusqu'à l'envoi).
+-- (l'instant de l'effacement, jusqu'à la prise de l'envoi).
 ALTER TABLE accounts ADD COLUMN purge_le TEXT;
 ALTER TABLE accounts ADD COLUMN videe_le TEXT;
 ALTER TABLE accounts ADD COLUMN videe_mail_du TEXT;

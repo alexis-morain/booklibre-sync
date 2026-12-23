@@ -64,6 +64,17 @@ describe("la forme du HTML", () => {
     }
   });
 
+  it("la suspension se conteste à security@, en texte comme en HTML (Y47)", () => {
+    for (const l of LANGUES) {
+      const { text, html } = rediger({ genre: "suspension", motif: "motif", depuis: "2027-01-10T00:00:00.000Z" }, l);
+      expect(text).toContain("security@booklibre.app");
+      expect(text).not.toContain("hello@");
+      expect(html).toContain("security@booklibre.app");
+      // `hello@` reste le contact du pied, une seule fois.
+      expect(html.split("hello@")).toHaveLength(2);
+    }
+  });
+
   it("le texte brut des e-mails de compte ne bouge pas", () => {
     const { text } = rediger({ genre: "code_connexion", code: "042917" }, "fr");
     expect(text).toBe(

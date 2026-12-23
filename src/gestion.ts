@@ -36,7 +36,7 @@ export function sqlDegeler(compte: string, iso: string): string {
 /** Redonne des essais à un e-mail en échec ou incertain, une fois la cause
  *  comprise. Un e-mail incertain peut alors partir une seconde fois. */
 export function sqlRelancer(compte: string): string {
-  return `UPDATE accounts SET envoi_pris_le = NULL, envoi_essais = 0, envoi_echec_le = NULL WHERE ${cible(compte)} AND envoi_essais > 0 RETURNING account_id`;
+  return `UPDATE accounts SET videe_mail_du = COALESCE(videe_mail_du, CASE WHEN envoi_pris_le IS NOT NULL THEN videe_le END), envoi_pris_le = NULL, envoi_essais = 0, envoi_echec_le = NULL WHERE ${cible(compte)} AND envoi_essais > 0 RETURNING account_id`;
 }
 
 /** L'état d'un compte, sans ses albums. */

@@ -98,7 +98,7 @@ interface Pris {
   langue: Langue;
   base: string;
   echeance_le: string | null;
-  videe_mail_du: string | null;
+  videe_le: string | null;
   gele_le: string | null;
   gele_motif: string | null;
 }
@@ -157,7 +157,9 @@ async function preparer(c: Ctx, genre: GenreCycle, p: Pris): Promise<{ courriel:
     case "suspension":
       return { courriel: { genre, motif: p.gele_motif ?? "", depuis: p.gele_le! }, succes: (t) => ["gele_mail_le = ?", t], lien: null };
     case "copie_effacee":
-      return { courriel: { genre, compteSupprimeLe: dans(p.videe_mail_du!, CYCLE.compteVideJ) }, succes: () => ["videe_mail_du = NULL"], lien: null };
+      // `videe_le` vide : le compte a resservi (ou a été dégelé) depuis. Une
+      // date à venir, jamais plus tôt que ce qui s'appliquera.
+      return { courriel: { genre, compteSupprimeLe: dans(p.videe_le ?? c.iso, CYCLE.compteVideJ) }, succes: () => ["videe_mail_du = NULL"], lien: null };
     case "rappel_j7":
     case "rappel_j30": {
       const j30 = genre === "rappel_j30";
@@ -189,22 +191,24 @@ interface BilanEnvois {
 async function envoyerGenre(c: Ctx, genre: GenreCycle, bilan: BilanEnvois, alertes: Set<string>): Promise<void> {
   const limites = [borne(c, genre), plus(c.maintenant, -CYCLE.entreEssaisS)] as const;
   const dus = await c.db
-    .prepare(`SELECT account_id FROM accounts WHERE ${DU[genre]} AND ${LIBRE} ORDER BY ${BASE} LIMIT ${CYCLE.comptesParPassage}`)
+    .prepare(`SELECT account_id, videe_mail_du FROM accounts WHERE ${DU[genre]} AND ${LIBRE} ORDER BY ${BASE} LIMIT ${CYCLE.comptesParPassage}`)
     .bind(...limites)
-    .all<{ account_id: string }>();
+    .all<{ account_id: string; videe_mail_du: string | null }>();
   const compteur: Compteur = { cle: "rappels-global", tranche: trancheJour(c.maintenant), limite: c.cfg.rappelsParJour, global: "rappels_global" };
-  for (const { account_id } of dus.results) {
+  for (const { account_id, videe_mail_du } of dus.results) {
     const place = await prendre(c.db, [compteur], c.maintenant);
     if (!place.ok) {
       bilan.plafond = true;
       return;
     }
     // La prise relit tout : une synchronisation, une suspension ou l'autre
-    // cron passés entre-temps gagnent.
+    // cron passés entre-temps gagnent. « Copie effacée » perd son dû dès la
+    // prise : une synchronisation rend la prise, pas le dû, il ne part jamais
+    // deux fois. Seul un échec certain le rend.
     const pris = await c.db
       .prepare(
-        `UPDATE accounts SET envoi_pris_le = ?3 WHERE account_id = ?4 AND ${DU[genre]} AND ${LIBRE}
-         RETURNING account_id, email, langue, ${BASE} AS base, echeance_le, videe_mail_du, gele_le, gele_motif`,
+        `UPDATE accounts SET envoi_pris_le = ?3${genre === "copie_effacee" ? ", videe_mail_du = NULL" : ""} WHERE account_id = ?4 AND ${DU[genre]} AND ${LIBRE}
+         RETURNING account_id, email, langue, ${BASE} AS base, echeance_le, videe_le, gele_le, gele_motif`,
       )
       .bind(...limites, c.iso, account_id)
       .first<Pris>();
@@ -217,9 +221,6 @@ async function envoyerGenre(c: Ctx, genre: GenreCycle, bilan: BilanEnvois, alert
     const r = await envoyer(c.envoi, pris.email, courriel, pris.langue);
     if (r.ok) {
       const [colonnes, ...valeurs] = succes(c.deps.maintenant().toISOString());
-      // Une synchronisation passée pendant l'envoi a rendu la prise : un rappel
-      // ne compte alors plus, mais « copie effacée » est parti pour de bon.
-      if (genre === "copie_effacee") await c.db.prepare("UPDATE accounts SET videe_mail_du = NULL WHERE account_id = ? AND videe_mail_du = ?").bind(account_id, pris.videe_mail_du).run();
       await c.db
         .prepare(`UPDATE accounts SET ${colonnes}, envoi_pris_le = NULL, envoi_essais = 0, envoi_echec_le = NULL WHERE account_id = ? AND envoi_pris_le = ?`)
         .bind(...valeurs, account_id, c.iso)
@@ -228,6 +229,7 @@ async function envoyerGenre(c: Ctx, genre: GenreCycle, bilan: BilanEnvois, alert
       continue;
     }
     if (lien) await c.db.prepare("DELETE FROM liens_garde WHERE jeton_sha256 = ?").bind(lien).run();
+    if (genre === "copie_effacee") await c.db.prepare("UPDATE accounts SET videe_mail_du = ? WHERE account_id = ?").bind(videe_mail_du, account_id).run();
     if (QUOTA_VIDE.has(r.code)) {
       await c.db.prepare("UPDATE accounts SET envoi_pris_le = NULL WHERE account_id = ? AND envoi_pris_le = ?").bind(account_id, c.iso).run();
       alertes.add("quota_envoi");
