@@ -23,6 +23,12 @@ const ROUTES: [string, string][] = [
   ["POST", "/v1/photos/commit"],
   ["POST", "/v1/photos/urls"],
   ["GET", "/v1/quota"],
+  ["GET", "/v1/albums"],
+  ["GET", "/v1/albums/6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c"],
+  ["PUT", "/v1/albums/6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c"],
+  ["DELETE", "/v1/albums/6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c"],
+  ["GET", "/v1/albums/6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c/versions"],
+  ["POST", "/v1/albums/6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c/ecarter"],
 ];
 
 describe("Y13 : l'e-mail normalisé", () => {

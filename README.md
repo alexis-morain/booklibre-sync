@@ -3,17 +3,20 @@
 The optional sync server for [Booklibre](https://booklibre.app), the free photo-album
 app. A Cloudflare Worker with a D1 database: an account by e-mail and a six-digit
 code, one session per device, account deletion from the app, and the original photos
-of an account in a private R2 bucket (EU jurisdiction). Albums come later. The app, and
-PDF export, work entirely without an account; only sync needs one.
+of an account in a private R2 bucket (EU jurisdiction), and its albums as immutable
+versions, with conflicts refused rather than merged. The app, and PDF export, work
+entirely without an account; only sync needs one.
 
 Le serveur de synchronisation, optionnel, de Booklibre. Un Worker Cloudflare et une
 base D1 : un compte par e-mail et code à six chiffres, une session par appareil, la
-suppression du compte depuis l'app, et les photos originales du compte dans un bucket R2
-privé (juridiction UE). L'app et l'export marchent sans compte.
+suppression du compte depuis l'app, les photos originales du compte dans un bucket R2
+privé (juridiction UE), et ses albums en versions immuables, un conflit refusé plutôt que
+fusionné. L'app et l'export marchent sans compte.
 
 ## API
 
-All bodies are JSON (`application/json`, 4 KB at most, closed schemas). Sessions use
+All bodies are JSON (`application/json`, 4 KB at most except photo batches and albums,
+closed schemas). Sessions use
 `Authorization: Bearer bls1_…` and nothing else. No CORS.
 
 | Route | Auth | Body | Answer |
@@ -30,6 +33,12 @@ All bodies are JSON (`application/json`, 4 KB at most, closed schemas). Sessions
 | `POST /v1/photos/commit` | yes | `upload_ids`, 1 to 100 | `200 {results: [{upload_id, state, reason?, sha256?}], quota}` |
 | `POST /v1/photos/urls` | yes | `sha256`, 1 to 50 | `200 {urls: [{sha256, url}], missing, expires_at}` |
 | `GET /v1/quota` | yes | – | `200 {used_bytes, reserved_bytes, limit_bytes, photos}` |
+| `GET /v1/albums` | yes | – | `200 {albums: [{album_id, title, version, device_name, platform, saved_at}], deleted: [{album_id, version, deleted_at}]}` |
+| `GET /v1/albums/{id}` | yes | `?version=n`, optional | `200 {album_id, version, state, device_name, platform, saved_at, kept_until, envelope}`, `ETag: "n"` |
+| `PUT /v1/albums/{id}` | yes | envelope; `If-None-Match: *` to create, `If-Match: "n"` to update | `201` or `200 {album_id, version, saved_at}`, `ETag` |
+| `GET /v1/albums/{id}/versions` | yes | – | `200 {album_id, current, versions: [{version, state, title, size_bytes, device_name, platform, saved_at, ended_at, kept_until}]}` |
+| `POST /v1/albums/{id}/ecarter` | yes | `{version}`, or `{envelope}` with `If-Match: "current"` | `200` or `201 {album_id, version, state: "discarded", kept_until}` |
+| `DELETE /v1/albums/{id}` | yes | `If-Match: "n"` | `204` |
 
 ### Photos
 
@@ -49,10 +58,38 @@ RAF, CRW), then a server-side copy to the account's key. States: `ready`, `rejec
 photos announced and 2,000 download URLs per hour and account (`429`). A reservation lives
 2 hours; every photo call counts as a sync. There is no deduplication between accounts.
 
+### Albums
+
+An album is sent as a closed envelope `{schema: 7, refs, album}`: `album` is the schema-7
+`album.json` (its `album_id`, a lowercase UUID v4, is the one in the path), `refs` the
+SHA-256 of every photo it cites, 2,000 at most, each one a photo already `ready` in the
+account, or `409 photos_manquantes` with the `missing` list: an album never arrives with a
+photo missing. Every value of `album.photos` must be in `refs` (`400 refs_incomplete`).
+Refused (`400 album_refused`): a `root` or `apercu` key, and any string, key or value,
+that looks like an absolute path (starts with `/` or `\`, holds `/Users/`, `/home/` or
+`:\`, or starts with a drive letter and a slash). 8 MB per envelope (`413`), counted in
+the 5 GB (`507 quota_exceeded`); 200 albums per account (`507 album_limit`); 60 writes
+(`PUT`, `ecarter`, `DELETE`) per hour and account (`429`).
+
+Every write names the version it was made from: `If-None-Match: *` to create, `If-Match:
+"n"` otherwise; without one, `428 precondition_required`. A stale write is refused with
+`412 version_conflict` and the current version's number, device and time; nothing is
+merged and nothing is written until the user chooses. Then: to keep the local version,
+`PUT` it on the current version and `ecarter` that one (`{version: n}`); to keep the
+server's, send the local content to `ecarter` (`{envelope}`, `If-Match` on the current
+version), where it is kept as a discarded version, never current. Replaced and discarded
+versions stay 30 days (from the moment they stop being current or are discarded), 100
+versions per album, the current one never removed. A deleted album leaves the list for
+`deleted`; its versions stay 30 days, and creating it again continues its numbering.
+Every album call counts as a sync.
+
 Codes: six digits, ten minutes, five tries, one valid code per address, single use.
 Errors: `400 invalid_code` (wrong, unknown, expired or used: the same bytes),
-`400 invalid_request`, `400 terms_not_accepted`, `401 unauthenticated`, `404 not_found`,
-`413`, `415`, `429 too_many_requests`, `503 unavailable`, `507 quota_exceeded`.
+`400 invalid_request`, `400 terms_not_accepted`, `400 unsupported_schema`,
+`400 album_refused`, `400 refs_incomplete`, `401 unauthenticated`, `404 not_found`,
+`409 photos_manquantes`, `409 version_is_current`, `412 version_conflict`,
+`413`, `415`, `428 precondition_required`, `429 too_many_requests`, `503 unavailable`,
+`507 quota_exceeded`, `507 album_limit`.
 
 ## Run it locally
 
@@ -68,7 +105,9 @@ Without `--env`, `MODE` is missing and every route answers 503. Locally, e-mails
 not sent: wrangler writes each text to `.wrangler/tmp/email/`. The photo routes need the
 R2 key pair in `.dev.vars`, and their presigned URLs point at the real R2 endpoint: the
 local photo journey runs in the tests (`test/parcours-photos.test.ts`), where the bucket
-is miniflare's and the S3 copy is simulated.
+is miniflare's and the S3 copy is simulated. The album journey runs in the tests too
+(`test/parcours-albums.test.ts`), and over HTTP against `wrangler dev` with
+`scripts/parcours-albums-local.mjs` (instructions at its top).
 
 ## Configuration
 
@@ -90,7 +129,8 @@ Any missing or malformed value: every route answers 503.
 `booklibre-sync-sandbox` and `booklibre-sync-reel`, EU jurisdiction, private: no r2.dev
 URL, no custom domain, no CORS, no versioning, no replication (Y25, checked 22/12 with
 `wrangler r2 bucket dev-url get|cors list|domain list … -J eu`). Keys: `a/<account>/p/<sha256>`
-for photos, `u/<account>/<upload_id>` while uploading. Uploads older than a day go by a
+for photos, `a/<account>/alb/<album_id>/<version>-<random>.json` for album versions,
+`u/<account>/<upload_id>` while uploading. Uploads older than a day go by a
 lifecycle rule, a net under the 15-minute cron (Y32), to set once per bucket:
 
 ```sh
@@ -107,10 +147,14 @@ it, `commit` checks everything again.
 
 Every 15 minutes: expired reservations released and their uploads deleted, orphans of
 `u/` older than 3 hours deleted, pending account deletions advanced. Every day at 03:00
-UTC: D1 purges, pending deletions, and the reconciliation (quota counters against the sum
-of rows, `a/` against the `photos` table), which alerts on any gap and fixes only two things:
-the objects of an account that no longer exists, and a reservation larger than the
-account's open uploads after two hours without a sync.
+UTC: D1 purges, pending deletions; album versions replaced or discarded more than 30 days
+ago, deleted albums left with no version, and photos no kept version has cited for 30
+days (or never cited, uploaded more than 30 days ago, with no upload open); then the
+reconciliation (quota counters against the sum of photo and album rows, `a/` against the
+`photos` and `album_versions` tables, each photo's reference count against the kept
+versions), which alerts on any gap and fixes only three things: the objects of an account
+that no longer exists, album objects with no row after an hour (a write that lost), and a
+reservation larger than the account's open uploads after two hours without a sync.
 
 ## E-mails
 

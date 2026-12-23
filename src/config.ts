@@ -119,6 +119,32 @@ export const PHOTOS = {
   expiresParPassage: 200,
 } as const;
 
+/** Les albums (§2 de la note S-s0, Y37 à Y44). */
+export const ALBUMS = {
+  /** Le schéma d'`album.json` qui voyage (S-s1). */
+  schema: 7,
+  /** Le corps d'un envoi d'album (Y37) ; sa taille compte dans les 5 Go. */
+  octetsMax: 8_000_000,
+  refsMax: 2000,
+  /** Albums vivants par compte (Y43). */
+  parCompte: 200,
+  /** Écritures (PUT, écart, suppression) par heure et par compte (Y43). */
+  ecrituresHeure: 60,
+  /** Versions gardées par album, la courante comprise (Y41). */
+  versionsGardees: 100,
+  /** Une version remplacée ou écartée vit 30 jours (Y41, Y42) ; une photo
+   *  que plus rien ne cite, 30 jours aussi (Y44). */
+  gardeJ: 30,
+  /** Le titre recopié dans la liste ; le titre entier reste dans l'album. */
+  titreListe: 300,
+  /** Versions purgées et photos ramassées par passage du cron du jour. */
+  purgesParPassage: 500,
+  ramassagesParPassage: 1000,
+  /** Un objet d'album sans ligne (l'écriture qui a perdu, Y39) se ramasse
+   *  après ce délai : une écriture en vol dépose avant d'écrire sa ligne. */
+  orphelinS: 3600,
+} as const;
+
 const EMAIL_DU_DOMAINE = /^[a-z0-9.-]{1,64}@booklibre\.app$/;
 
 /** Lit et vérifie toute la configuration, ou rend null. */

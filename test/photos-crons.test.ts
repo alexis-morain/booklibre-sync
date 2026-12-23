@@ -91,7 +91,7 @@ describe("Y31 : la réconciliation du jour", () => {
     await monter(b, a.jeton, [octets(1000, 1), octets(2000, 2)]);
     b.horloge.maintenant = new Date(Date.now() + 2 * 3600_000);
     await b.cron();
-    expect(dernier(b, "0 3 * * *").reconciliation).toEqual({ compteurs: 0, objets: 0, effaces: 0, reserves: 0, complete: true });
+    expect(dernier(b, "0 3 * * *").reconciliation).toEqual({ compteurs: 0, objets: 0, effaces: 0, albumsOrphelins: 0, references: 0, reserves: 0, complete: true });
     expect(b.email.envoyes.filter((m) => m.to === "alerts@booklibre.app")).toEqual([]);
   });
 
@@ -107,7 +107,7 @@ describe("Y31 : la réconciliation du jour", () => {
     await env.PHOTOS!.put(`a/hors-motif`, octets(10, 9));
     b.horloge.maintenant = new Date(Date.now() + 2 * 3600_000);
     await b.cron();
-    expect(dernier(b, "0 3 * * *").reconciliation).toEqual({ compteurs: 1, objets: 4, effaces: 0, reserves: 0, complete: true });
+    expect(dernier(b, "0 3 * * *").reconciliation).toEqual({ compteurs: 1, objets: 4, effaces: 0, albumsOrphelins: 0, references: 0, reserves: 0, complete: true });
     const alerte = b.email.envoyes.find((m) => m.to === "alerts@booklibre.app");
     expect(alerte!.subject).toContain("ecart_stockage");
     expect((await env.PHOTOS!.list({ prefix: "a/" })).objects.length).toBe(4);

@@ -208,6 +208,10 @@ export interface Session {
   accountId: string;
   jetonSha256: string;
   email: string;
+  /** Le nom et la plateforme de l'appareil de la session : ce qu'un conflit
+   *  d'album montre (Y39). */
+  appareil: string;
+  plateforme: string;
 }
 
 /**
@@ -221,11 +225,11 @@ export async function authentifier(c: Ctx, req: Request): Promise<Session | null
   const sha = await sha256Hex(jeton);
   const s = await c.db
     .prepare(
-      `SELECT s.account_id, s.cree_le, s.last_used, a.state, a.email
+      `SELECT s.account_id, s.cree_le, s.last_used, s.appareil, s.plateforme, a.state, a.email
        FROM sessions s JOIN accounts a ON a.account_id = s.account_id WHERE s.jeton_sha256 = ?`,
     )
     .bind(sha)
-    .first<{ account_id: string; cree_le: string; last_used: string; state: string; email: string }>();
+    .first<{ account_id: string; cree_le: string; last_used: string; appareil: string; plateforme: string; state: string; email: string }>();
   if (!s) return null;
   const glissante = plus(c.maintenant, -SESSION_GLISSANTE_J * JOUR_S);
   const absolue = plus(c.maintenant, -SESSION_ABSOLUE_J * JOUR_S);
@@ -234,7 +238,7 @@ export async function authentifier(c: Ctx, req: Request): Promise<Session | null
     return null;
   }
   await c.db.prepare("UPDATE sessions SET last_used = ? WHERE jeton_sha256 = ?").bind(c.iso, sha).run();
-  return { accountId: s.account_id, jetonSha256: sha, email: s.email };
+  return { accountId: s.account_id, jetonSha256: sha, email: s.email, appareil: s.appareil, plateforme: s.plateforme };
 }
 
 /**
@@ -289,6 +293,8 @@ export async function effacerCompte(db: D1Database, poivre: string, accountId: s
     db.prepare("DELETE FROM sessions WHERE account_id = ?").bind(accountId),
     db.prepare("DELETE FROM envois WHERE account_id = ?").bind(accountId),
     db.prepare("DELETE FROM photos WHERE account_id = ?").bind(accountId),
+    db.prepare("DELETE FROM album_versions WHERE account_id = ?").bind(accountId),
+    db.prepare("DELETE FROM albums WHERE account_id = ?").bind(accountId),
     db.prepare("DELETE FROM challenges WHERE email = ?").bind(a.email),
     db.prepare("DELETE FROM accounts WHERE account_id = ? AND state = 'suppression_demandee'").bind(accountId),
     db.prepare("INSERT INTO suppressions (account_hmac, efface_le) VALUES (?, ?) ON CONFLICT (account_hmac) DO NOTHING").bind(
