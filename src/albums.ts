@@ -69,11 +69,15 @@ function verifierChaines(racine: Objet): Response | null {
   return null;
 }
 
+function schemaRefuse(): Response {
+  return json(400, { error: "unsupported_schema", min_schema: ALBUMS.schemaMin, max_schema: ALBUMS.schemaMax });
+}
+
 /** Lit l'enveloppe fermée `{ schema, refs, album }` d'un album `albumId`. */
 export function lireEnveloppe(v: unknown, albumId: string): Enveloppe | Response {
   if (!estObjet(v) || !seulement(v, ["schema", "refs", "album"])) return requeteInvalide();
   const { schema, refs, album } = v;
-  if (schema !== ALBUMS.schema) return json(400, { error: "unsupported_schema", schema: ALBUMS.schema });
+  if (typeof schema !== "number" || !Number.isInteger(schema) || schema < ALBUMS.schemaMin || schema > ALBUMS.schemaMax) return schemaRefuse();
   if (!Array.isArray(refs) || !estObjet(album)) return requeteInvalide();
   if (refs.length > ALBUMS.refsMax) return json(413, { error: "too_many_refs", max_refs: ALBUMS.refsMax });
   const vus = new Set<string>();
@@ -81,7 +85,7 @@ export function lireEnveloppe(v: unknown, albumId: string): Enveloppe | Response
     if (typeof r !== "string" || !FORME_SHA256.test(r) || vus.has(r)) return requeteInvalide();
     vus.add(r);
   }
-  if (album.version !== ALBUMS.schema) return json(400, { error: "unsupported_schema", schema: ALBUMS.schema });
+  if (album.version !== schema) return schemaRefuse();
   if (album.album_id !== albumId) return requeteInvalide();
   // La racine d'une machine et l'aperçu publié ne voyagent jamais (Y38).
   if (Object.hasOwn(album, "root")) return refuse("root");

@@ -121,8 +121,12 @@ export const PHOTOS = {
 
 /** Les albums (§2 de la note S-s0, Y37 à Y44). */
 export const ALBUMS = {
-  /** Le schéma d'`album.json` qui voyage (S-s1). */
-  schema: 7,
+  /** Les schémas d'`album.json` acceptés, bornes comprises. Le 7 n'a été porté
+   *  par aucune version publiée de l'app. À chaque montée côté app
+   *  (`model::SCHEMA`) : relever `schemaMax` et déployer **avant** la version de
+   *  l'app qui l'écrit, et garder `schemaMin` tant que des appareils l'écrivent. */
+  schemaMin: 8,
+  schemaMax: 8,
   /** Le corps d'un envoi d'album (Y37) ; sa taille compte dans les 5 Go. */
   octetsMax: 8_000_000,
   refsMax: 2000,
