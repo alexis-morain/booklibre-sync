@@ -245,10 +245,10 @@ export const ALBUM_ID = "6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c";
 /** Une enveloppe `{ schema, refs, album }` qui cite ces photos. */
 export function enveloppe(refs: string[], album: Record<string, unknown> = {}, id = ALBUM_ID): { schema: number; refs: string[]; album: Record<string, unknown> } {
   return {
-    schema: 7,
+    schema: 8,
     refs,
     album: {
-      version: 7,
+      version: 8,
       album_id: id,
       title: "Corse, juin 2026",
       trim_mm: { w: 210, h: 210 },
