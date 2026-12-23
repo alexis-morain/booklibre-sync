@@ -16,6 +16,7 @@ import { JOUR_S, plus, type Ctx } from "./contexte";
 import { envoyer, type Courriel } from "./courriels";
 import type { AlbumRappel } from "./courriels/rappels";
 import type { Langue } from "./entrees";
+import { compteSuspendu, indisponible, Refus } from "./http";
 import { base64url, sha256Hex } from "./ident";
 import { prendre, rendre, trancheJour, type Compteur } from "./plafonds";
 import { REARME } from "./rearme";
@@ -24,9 +25,18 @@ import { REARME } from "./rearme";
 const BASE = "COALESCE(last_sync_at, cree_le)";
 const SERT = "state = 'actif' AND gele_le IS NULL AND purge_le IS NULL";
 
-/** Toute synchronisation de tout appareil (Q24, Y45). */
-export function synchronise(c: Ctx, accountId: string): D1PreparedStatement {
-  return c.db.prepare(`UPDATE accounts SET last_sync_at = ?, ${REARME} WHERE account_id = ? AND gele_le IS NULL`).bind(c.iso, accountId);
+/**
+ * Toute synchronisation de tout appareil (Q24, Y45), écrite AVANT le geste
+ * qu'elle couvre. Écrite après, un effacement pourrait passer entre les deux et
+ * emporter ce que la réponse dit enregistré. Ici, soit elle gagne et la copie
+ * n'est plus échue, soit l'effacement (ou la suspension) a gagné et rien ne
+ * commence : 503 ou 403.
+ */
+export async function synchronise(c: Ctx, accountId: string): Promise<void> {
+  const r = await c.db.prepare(`UPDATE accounts SET last_sync_at = ?, ${REARME} WHERE account_id = ? AND ${SERT}`).bind(c.iso, accountId).run();
+  if (r.meta.changes) return;
+  const a = await c.db.prepare("SELECT gele_le FROM accounts WHERE account_id = ?").bind(accountId).first<{ gele_le: string | null }>();
+  throw new Refus(a?.gele_le ? compteSuspendu() : indisponible());
 }
 
 const max = (a: string, b: string) => (a > b ? a : b);
@@ -88,7 +98,7 @@ interface Pris {
   langue: Langue;
   base: string;
   echeance_le: string | null;
-  videe_le: string | null;
+  videe_mail_du: string | null;
   gele_le: string | null;
   gele_motif: string | null;
 }
@@ -96,7 +106,7 @@ interface Pris {
 /** Qui attend cet e-mail. `?1` : la borne de temps du genre. */
 const DU: Record<GenreCycle, string> = {
   suspension: "state = 'actif' AND gele_le IS NOT NULL AND gele_mail_le IS NULL AND gele_le <= ?1",
-  copie_effacee: `${SERT} AND videe_le IS NOT NULL AND videe_mail_le IS NULL AND videe_le <= ?1`,
+  copie_effacee: `${SERT} AND videe_mail_du <= ?1`,
   rappel_j7: `${SERT} AND videe_le IS NULL AND j30_le IS NOT NULL AND j7_le IS NULL AND echeance_le <= ?1`,
   rappel_j30: `${SERT} AND videe_le IS NULL AND j30_le IS NULL AND ${BASE} <= ?1`,
 };
@@ -147,7 +157,7 @@ async function preparer(c: Ctx, genre: GenreCycle, p: Pris): Promise<{ courriel:
     case "suspension":
       return { courriel: { genre, motif: p.gele_motif ?? "", depuis: p.gele_le! }, succes: (t) => ["gele_mail_le = ?", t], lien: null };
     case "copie_effacee":
-      return { courriel: { genre, compteSupprimeLe: dans(p.videe_le!, CYCLE.compteVideJ) }, succes: (t) => ["videe_mail_le = ?", t], lien: null };
+      return { courriel: { genre, compteSupprimeLe: dans(p.videe_mail_du!, CYCLE.compteVideJ) }, succes: () => ["videe_mail_du = NULL"], lien: null };
     case "rappel_j7":
     case "rappel_j30": {
       const j30 = genre === "rappel_j30";
@@ -194,7 +204,7 @@ async function envoyerGenre(c: Ctx, genre: GenreCycle, bilan: BilanEnvois, alert
     const pris = await c.db
       .prepare(
         `UPDATE accounts SET envoi_pris_le = ?3 WHERE account_id = ?4 AND ${DU[genre]} AND ${LIBRE}
-         RETURNING account_id, email, langue, ${BASE} AS base, echeance_le, videe_le, gele_le, gele_motif`,
+         RETURNING account_id, email, langue, ${BASE} AS base, echeance_le, videe_mail_du, gele_le, gele_motif`,
       )
       .bind(...limites, c.iso, account_id)
       .first<Pris>();
@@ -207,6 +217,9 @@ async function envoyerGenre(c: Ctx, genre: GenreCycle, bilan: BilanEnvois, alert
     const r = await envoyer(c.envoi, pris.email, courriel, pris.langue);
     if (r.ok) {
       const [colonnes, ...valeurs] = succes(c.deps.maintenant().toISOString());
+      // Une synchronisation passée pendant l'envoi a rendu la prise : un rappel
+      // ne compte alors plus, mais « copie effacée » est parti pour de bon.
+      if (genre === "copie_effacee") await c.db.prepare("UPDATE accounts SET videe_mail_du = NULL WHERE account_id = ? AND videe_mail_du = ?").bind(account_id, pris.videe_mail_du).run();
       await c.db
         .prepare(`UPDATE accounts SET ${colonnes}, envoi_pris_le = NULL, envoi_essais = 0, envoi_echec_le = NULL WHERE account_id = ? AND envoi_pris_le = ?`)
         .bind(...valeurs, account_id, c.iso)
@@ -282,7 +295,7 @@ async function viderCopies(c: Ctx, budget: Budget): Promise<{ videes: number; re
       await c.db.batch([
         ...["envois", "photos", "album_versions", "albums", "liens_garde"].map((t) => c.db.prepare(`DELETE FROM ${t} WHERE ${tenu}`).bind(id, c.iso)),
         c.db
-          .prepare(`UPDATE accounts SET ${REARME}, octets_utilises = 0, octets_reserves = 0, videe_le = ?3, purge_le = NULL WHERE account_id = ?1 AND purge_le = ?2`)
+          .prepare(`UPDATE accounts SET ${REARME}, octets_utilises = 0, octets_reserves = 0, videe_le = ?3, videe_mail_du = ?3, purge_le = NULL WHERE account_id = ?1 AND purge_le = ?2`)
           .bind(id, c.iso, c.iso),
       ]);
       videes++;
@@ -302,6 +315,7 @@ async function condamnerComptesVides(c: Ctx): Promise<number> {
       `UPDATE accounts SET state = 'suppression_demandee', suppression_demandee_le = ?1 WHERE account_id IN (
          SELECT account_id FROM accounts a WHERE ${SERT} AND videe_le <= ?2
            AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.account_id = a.account_id AND s.last_used > ?2)
+           AND (connecte_le IS NULL OR connecte_le <= ?2)
          ORDER BY videe_le LIMIT ${CYCLE.comptesParPassage})
        RETURNING account_id`,
     )

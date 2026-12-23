@@ -13,7 +13,6 @@ import { JOUR_S, plus, type Ctx } from "./contexte";
 import { indisponible, introuvable, json, lireCorps, requeteInvalide, seulement, tropDeDemandes, vide } from "./http";
 import { hex } from "./ident";
 import { prendre } from "./plafonds";
-import { synchronise } from "./cycle";
 import { compteurDuCompte } from "./photos";
 import { cleAlbum, cleFinale, FORME_SHA256 } from "./stockage";
 
@@ -307,6 +306,9 @@ async function borner(c: Ctx, accountId: string, albumId: string): Promise<void>
   if (trop.results.length) await purgerVersions(c, trop.results);
 }
 
+/** Rien ne s'efface d'un compte suspendu (Y47). */
+const NON_GELE = "account_id NOT IN (SELECT account_id FROM accounts WHERE gele_le IS NOT NULL)";
+
 export interface VersionAPurger {
   account_id: string;
   album_id: string;
@@ -325,7 +327,8 @@ export async function purgerVersions(c: Ctx, lignes: readonly VersionAPurger[]):
   let n = 0;
   for (let i = 0; i < lignes.length; i += 50) {
     const lot = lignes.slice(i, i + 50);
-    const garde = "account_id = ?1 AND album_id = ?2 AND version = ?3 AND etat <> 'courante'";
+    // Relu dans le batch : une suspension arrivée entre-temps garde tout (Y47).
+    const garde = `account_id = ?1 AND album_id = ?2 AND version = ?3 AND etat <> 'courante' AND ${NON_GELE}`;
     const r = await c.db.batch(
       lot.flatMap((l) => [
         c.db
@@ -362,7 +365,6 @@ export async function liste(c: Ctx, s: Session): Promise<Response> {
     )
     .bind(s.accountId)
     .all<{ album_id: string; version: number; supprime_le: string | null; titre: string | null; appareil: string | null; plateforme: string | null; cree_le: string | null }>();
-  await synchronise(c, s.accountId).run();
   return json(200, {
     albums: r.results
       .filter((x) => x.supprime_le === null)
@@ -394,7 +396,6 @@ export async function lire(c: Ctx, s: Session, albumId: string, recherche: strin
     return json(503, { error: "unavailable" });
   }
   const texte = await objet.text();
-  await synchronise(c, s.accountId).run();
   const tete = JSON.stringify({
     album_id: albumId,
     version: v.version,
@@ -422,7 +423,6 @@ export async function versions(c: Ctx, s: Session, albumId: string): Promise<Res
     .prepare("SELECT version, etat, taille, titre, appareil, plateforme, cree_le, fin_le FROM album_versions WHERE account_id = ? AND album_id = ? ORDER BY version DESC")
     .bind(s.accountId, albumId)
     .all<{ version: number; etat: Etat; taille: number; titre: string; appareil: string; plateforme: string; cree_le: string; fin_le: string | null }>();
-  await synchronise(c, s.accountId).run();
   return json(200, {
     album_id: albumId,
     current: ligne.version,
@@ -453,7 +453,6 @@ export async function ecrireAlbum(c: Ctx, s: Session, albumId: string, req: Requ
   if (env instanceof Response) return env;
   const issue = await ecrire(c, s, albumId, pre, env, "courante");
   if (!issue.ok) return issue.reponse;
-  await synchronise(c, s.accountId).run();
   return entetesVersion(json(pre.creer ? 201 : 200, { album_id: albumId, version: issue.version, saved_at: c.iso }), issue.version);
 }
 
@@ -493,7 +492,6 @@ export async function ecarter(c: Ctx, s: Session, albumId: string, req: Request)
       const v = await lireAlbum(c, s.accountId, albumId);
       return v && v.version === n ? json(409, { error: "version_is_current" }) : introuvable();
     }
-    await synchronise(c, s.accountId).run();
     return json(200, { album_id: albumId, version: n, state: "discarded", kept_until: gardeJ(r) });
   }
 
@@ -504,7 +502,6 @@ export async function ecarter(c: Ctx, s: Session, albumId: string, req: Request)
     if (env instanceof Response) return env;
     const issue = await ecrire(c, s, albumId, pre, env, "ecartee");
     if (!issue.ok) return issue.reponse;
-    await synchronise(c, s.accountId).run();
     return json(201, { album_id: albumId, version: issue.version, state: "discarded", kept_until: gardeJ(c.iso) });
   }
   return requeteInvalide();
@@ -535,7 +532,6 @@ export async function supprimerAlbum(c: Ctx, s: Session, albumId: string, req: R
     if (!ligne || ligne.supprime_le !== null) return introuvable();
     return conflit(c, s.accountId, albumId, ligne.version);
   }
-  await synchronise(c, s.accountId).run();
   return vide();
 }
 
@@ -552,7 +548,8 @@ export interface PassageAlbums {
  * Les versions remplacées ou écartées depuis plus de 30 jours, purgées ; les
  * albums supprimés sans plus aucune version, oubliés ; les photos qu'aucune
  * version gardée ne cite depuis 30 jours (ou jamais citées, déposées il y a
- * plus de 30 jours), ramassées. Une photo dont un envoi est en cours ne se
+ * plus de 30 jours), ramassées. Un compte suspendu garde tout ; dégelé, ce
+ * qui a passé ses 30 jours part au cron suivant. Une photo dont un envoi est en cours ne se
  * ramasse pas (le `commit` la recrée) ; le `DELETE` relit ses conditions dans
  * le batch, donc une écriture d'album qui vient de la citer la garde.
  */
@@ -561,7 +558,7 @@ export async function passageAlbums(c: Ctx, budget: Budget): Promise<PassageAlbu
   // Un appel R2 par lot de 50 versions : la purge ne prend que ce que le budget laisse.
   const purges = Math.min(ALBUMS.purgesParPassage, Math.max(0, budget.restant - 2) * 50);
   const vieilles = await c.db
-    .prepare("SELECT account_id, album_id, version, alea FROM album_versions WHERE etat <> 'courante' AND fin_le <= ? ORDER BY fin_le LIMIT ?")
+    .prepare(`SELECT account_id, album_id, version, alea FROM album_versions WHERE etat <> 'courante' AND fin_le <= ? AND ${NON_GELE} ORDER BY fin_le LIMIT ?`)
     .bind(limite, purges)
     .all<VersionAPurger>();
   budget.restant -= Math.ceil(vieilles.results.length / 50);
@@ -571,13 +568,13 @@ export async function passageAlbums(c: Ctx, budget: Budget): Promise<PassageAlbu
     (
       await c.db
         .prepare(
-          `DELETE FROM albums WHERE supprime_le IS NOT NULL
+          `DELETE FROM albums WHERE supprime_le IS NOT NULL AND ${NON_GELE}
            AND NOT EXISTS (SELECT 1 FROM album_versions v WHERE v.account_id = albums.account_id AND v.album_id = albums.album_id)`,
         )
         .run()
     ).meta.changes ?? 0;
 
-  const libre = `refs_n = 0 AND COALESCE(liberee_le, cree_le) <= ?2
+  const libre = `refs_n = 0 AND ${NON_GELE} AND COALESCE(liberee_le, cree_le) <= ?2
     AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.account_id = photos.account_id AND e.sha256 = photos.sha256)`;
   const candidates = await c.db
     .prepare(`SELECT account_id, sha256 FROM photos WHERE ${libre.replaceAll("?2", "?1")} LIMIT ?2`)

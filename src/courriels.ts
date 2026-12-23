@@ -102,7 +102,7 @@ function redigerHtml(c: CourrielCompte, langue: Langue): string {
             para(`We suspended sync on your Booklibre account on ${dateHtml(c.depuis, langue)}. The reason:`) +
             para(`<strong><bdi>${echapper(c.motif)}</bdi></strong>`) +
             para("Your devices keep their albums, and the app still works without sync. The copy on our servers is not erased, but no device can reach it.") +
-            para("If you think this is a mistake, write to hello@booklibre.app and explain why. A person will read it.", false, "0"),
+            para("If you think this is a mistake, write to security@booklibre.app and explain why. A person will read it.", false, "0"),
           pourquoi: "You get this message because sync was suspended on your Booklibre account.",
         });
     }
@@ -154,7 +154,7 @@ function redigerHtml(c: CourrielCompte, langue: Langue): string {
           para(`Nous avons suspendu la synchronisation de votre compte Booklibre le ${dateHtml(c.depuis, langue)}. Le motif&nbsp;:`) +
           para(`<strong><bdi>${echapper(c.motif)}</bdi></strong>`) +
           para("Vos appareils gardent leurs albums, et l’app marche toujours sans synchronisation. La copie de nos serveurs n’est pas effacée, mais aucun appareil ne peut l’atteindre.") +
-          para("Si vous pensez que c’est une erreur, écrivez à hello@booklibre.app en expliquant pourquoi. Une personne vous lira.", false, "0"),
+          para("Si vous pensez que c’est une erreur, écrivez à security@booklibre.app en expliquant pourquoi. Une personne vous lira.", false, "0"),
         pourquoi: "Vous recevez ce message parce que la synchronisation de votre compte Booklibre a été suspendue.",
       });
   }
@@ -201,7 +201,7 @@ function redigerTexte(c: CourrielCompte, langue: Langue): { subject: string; tex
             `    ${nettoyer(c.motif)}\n\n` +
             `Your devices keep their albums, and the app still works without sync. The copy on our servers is not erased, ` +
             `but no device can reach it.\n\n` +
-            `If you think this is a mistake, write to hello@booklibre.app and explain why. A person will read it.\n\n` +
+            `If you think this is a mistake, write to security@booklibre.app and explain why. A person will read it.\n\n` +
             `Booklibre\n`,
         };
     }
@@ -245,7 +245,7 @@ function redigerTexte(c: CourrielCompte, langue: Langue): { subject: string; tex
           `    ${nettoyer(c.motif)}\n\n` +
           `Vos appareils gardent leurs albums, et l'app marche toujours sans synchronisation. La copie de nos serveurs ` +
           `n'est pas effacée, mais aucun appareil ne peut l'atteindre.\n\n` +
-          `Si vous pensez que c'est une erreur, écrivez à hello@booklibre.app en expliquant pourquoi. Une personne vous lira.\n\n` +
+          `Si vous pensez que c'est une erreur, écrivez à security@booklibre.app en expliquant pourquoi. Une personne vous lira.\n\n` +
           `Booklibre\n`,
       };
   }

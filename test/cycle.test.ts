@@ -7,7 +7,7 @@ import { APPAREIL, ALBUM_ID, avancer, banc, compteAvecPhotos, connecter, envelop
 
 beforeEach(viderBase);
 // Un parcours passe des dizaines de crons.
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 120_000 });
 
 const J = 86_400;
 const A = "a@exemple.fr";
@@ -525,6 +525,149 @@ describe("Y47 : la suspension", () => {
     for (const m of ["", "  ", "x".repeat(501), "a\nb", "a\u202eb"]) expect(() => sqlGeler(A, m, t)).toThrow();
     expect(sqlGeler("o'neil@exemple.fr", "l'album", t)).toContain("email = 'o''neil@exemple.fr'");
     expect(sqlGeler(A, "l'album", t)).toContain("gele_motif = 'l''album'");
+  });
+});
+
+describe("les retours du checker", () => {
+  /** La base, avec un geste glissé juste avant l'UPDATE qui commence ainsi. */
+  function baseAvec(debut: string) {
+    const f = { avant: null as (() => Promise<void>) | null, DB: null as unknown as D1Database };
+    f.DB = new Proxy(env.DB, {
+      get(t, k) {
+        if (k === "prepare")
+          return (sql: string) => {
+            const s = t.prepare(sql);
+            if (!f.avant || !sql.startsWith(debut)) return s;
+            return {
+              bind: (...a: unknown[]) => ({
+                run: async () => {
+                  const g = f.avant;
+                  f.avant = null;
+                  await g?.();
+                  return s.bind(...a).run();
+                },
+              }),
+            };
+          };
+        const v = Reflect.get(t, k) as unknown;
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    });
+    return f;
+  }
+  async function echue(b: Banc) {
+    const c = await copie(b);
+    avancer(b, 150 * J);
+    await b.cron();
+    avancer(b, 23 * J);
+    await b.cron();
+    avancer(b, 7 * J);
+    return { ...c, jeton: await connecter(b, A) };
+  }
+
+  it("Y45 : l'effacement entre l'authentification et la synchronisation : rien d'acquitté ne s'efface ensuite", async () => {
+    // En cours : 503. Fini : la copie n'est plus là, l'écriture ne la trouve pas.
+    for (const [cas, attendu] of [["en cours", 503], ["fini", 404]] as const) {
+      await viderBase();
+      const base = baseAvec("UPDATE accounts SET last_sync_at = ?, ");
+      const b = banc({ ...PURGE, DB: base.DB });
+      const { jeton, id } = await echue(b);
+      base.avant = async () => {
+        if (cas === "fini") await b.quart();
+        else await env.DB.prepare("UPDATE accounts SET purge_le = ? WHERE account_id = ?").bind(b.horloge.maintenant.toISOString(), id).run();
+      };
+      expect((await poserAlbum(b, jeton, enveloppe([]), 1)).status, cas).toBe(attendu);
+      expect(base.avant).toBeNull();
+      if (cas === "en cours") expect((await compte(id)).j7_le).not.toBeNull();
+      else expect(await objets()).toBe(0);
+    }
+  });
+
+  it("Y45 : l'effacement au milieu d'un PUT d'album : la synchronisation l'a déjà écarté", async () => {
+    let avant: (() => Promise<void>) | null = null;
+    const PHOTOS = new Proxy(env.PHOTOS!, {
+      get(t, k) {
+        const v = Reflect.get(t, k) as unknown;
+        if (k === "put")
+          return async (...a: Parameters<R2Bucket["put"]>) => {
+            const g = avant;
+            avant = null;
+            await g?.();
+            return t.put(...a);
+          };
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    });
+    const b = banc({ ...PURGE, PHOTOS });
+    const { jeton } = await echue(b);
+    let passe = false;
+    avant = async () => {
+      await b.quart();
+      passe = true;
+    };
+    expect((await poserAlbum(b, jeton, enveloppe([]), 1)).status).toBe(200);
+    expect(passe).toBe(true);
+    expect(await nombre("album_versions")).toBe(2);
+    expect(await objets()).toBe(4);
+  });
+
+  it("Y47 : un compte suspendu garde ses versions remplacées, ses albums supprimés et ses photos libérées", async () => {
+    const b = banc(PURGE);
+    const { jeton, id } = await copie(b);
+    expect((await poserAlbum(b, jeton, enveloppe([]), 1)).status).toBe(200);
+    expect((await b.appel("DELETE", `/v1/albums/${ALBUM_ID}`, undefined, { ...porteur(jeton), "if-match": '"2"' })).status).toBe(204);
+    await env.DB.prepare(sqlGeler(id, "motif", b.horloge.maintenant.toISOString())).run();
+    const etat = async () => [await objets(), await nombre("album_versions"), await nombre("albums"), await nombre("photos")];
+    expect(await etat()).toEqual([4, 2, 1, 2]);
+    await jours(b, 65);
+    expect(await etat()).toEqual([4, 2, 1, 2]);
+    await env.DB.prepare(sqlDegeler(id, b.horloge.maintenant.toISOString())).run();
+    await jours(b, 32);
+    expect(await etat()).toEqual([0, 0, 0, 0]);
+    expect((await compte(id)).octets_utilises).toBe(0);
+  });
+
+  it("Y47 : une suspension posée pendant la suppression du compte l'emporte", async () => {
+    const base = baseAvec("UPDATE accounts SET state = 'suppression_demandee'");
+    const b = banc({ DB: base.DB });
+    const { jeton, id } = await copie(b);
+    avancer(b, 61);
+    const defi = (await (await b.appel("POST", "/v1/account/delete/start", { lang: "fr" }, porteur(jeton))).json()) as { challenge_id: string };
+    const code = b.email.envoyes.at(-1)!.text.match(/\b\d{6}\b/)![0];
+    base.avant = async () => {
+      await env.DB.prepare(sqlGeler(id, "motif", b.horloge.maintenant.toISOString())).run();
+    };
+    expect((await b.appel("DELETE", "/v1/account", { challenge_id: defi.challenge_id, code }, porteur(jeton))).status).toBe(403);
+    expect(base.avant).toBeNull();
+    await jours(b, 2);
+    expect(await objets()).toBe(3);
+    expect((await compte(id)).state).toBe("actif");
+  });
+
+  it("Y52 : une connexion suivie d'une déconnexion garde aussi le compte vidé", async () => {
+    const b = banc(PURGE);
+    await echue(b);
+    await b.cron();
+    await jours(b, 20);
+    const jeton = await connecter(b, A);
+    await b.appel("DELETE", "/v1/session", undefined, porteur(jeton));
+    await jours(b, 29);
+    expect(await nombre("accounts")).toBe(1);
+    await jours(b, 1);
+    expect(await nombre("accounts")).toBe(0);
+  });
+
+  it("« copie effacée » retardé par le plafond part quand même si l'app est revenue, une fois", async () => {
+    const b = banc({ ...PURGE, RAPPELS_PAR_JOUR: "1" });
+    const { jeton } = await echue(b);
+    const t = b.horloge.maintenant.toISOString();
+    await env.DB.prepare("INSERT INTO compteurs (cle, tranche, n, cree_le) VALUES ('rappels-global', ?, 1, ?)").bind(t.slice(0, 10), t).run();
+    await b.cron();
+    expect(await objets()).toBe(0);
+    expect(sujets(b)).not.toContain(EFFACEE);
+    expect((await b.appel("GET", "/v1/quota", undefined, porteur(jeton))).status).toBe(200);
+    await jours(b, 3);
+    expect(sujets(b).filter((s) => s === EFFACEE)).toHaveLength(1);
   });
 });
 

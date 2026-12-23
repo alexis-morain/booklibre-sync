@@ -111,7 +111,7 @@ const verify: Geste = async (c, req) => {
       c.db
         .prepare("UPDATE accounts SET conditions_version = ?, conditions_acceptees_le = ? WHERE account_id = ? AND conditions_version <> ?")
         .bind(c.cfg.conditionsVersion, c.iso, accountId, c.cfg.conditionsVersion),
-      c.db.prepare("UPDATE accounts SET langue = ? WHERE account_id = ?").bind(langue, accountId),
+      c.db.prepare("UPDATE accounts SET langue = ?, connecte_le = ? WHERE account_id = ?").bind(langue, c.iso, accountId),
     ]);
   }
   const jeton = await ouvrirSession(c, accountId, appareil, plateforme, jetonPresente(req));
@@ -138,11 +138,14 @@ const sessions: Geste = async (c, req) => {
   });
 };
 
+/** Y52 : la session part, le compte garde la date. */
+const deconnexion = (c: Ctx, s: Session) => c.db.prepare("UPDATE accounts SET connecte_le = ? WHERE account_id = ?").bind(c.iso, s.accountId);
+
 /** DELETE /v1/session : cette session seule. */
 const finirSession: Geste = async (c, req) => {
   const s = await authentifier(c, req);
   if (!s) return nonAuthentifie();
-  await c.db.prepare("DELETE FROM sessions WHERE jeton_sha256 = ?").bind(s.jetonSha256).run();
+  await c.db.batch([deconnexion(c, s), c.db.prepare("DELETE FROM sessions WHERE jeton_sha256 = ?").bind(s.jetonSha256)]);
   return vide();
 };
 
@@ -150,7 +153,7 @@ const finirSession: Geste = async (c, req) => {
 const finirSessions: Geste = async (c, req) => {
   const s = await authentifier(c, req);
   if (!s) return nonAuthentifie();
-  await c.db.prepare("DELETE FROM sessions WHERE account_id = ?").bind(s.accountId).run();
+  await c.db.batch([deconnexion(c, s), c.db.prepare("DELETE FROM sessions WHERE account_id = ?").bind(s.accountId)]);
   return vide();
 };
 
@@ -182,12 +185,13 @@ const supprimer: Geste = async (c, req) => {
   const essai = await essayerCode(c, "suppression", lu.corps.challenge_id, lu.corps.code);
   if (essai instanceof Response) return essai;
   if (essai.email !== s.email || !(await essai.marquer())) return codeRefuse();
-  await c.db.batch([
-    c.db
-      .prepare("UPDATE accounts SET state = 'suppression_demandee', suppression_demandee_le = ? WHERE account_id = ?")
-      .bind(c.iso, s.accountId),
-    c.db.prepare("DELETE FROM sessions WHERE account_id = ?").bind(s.accountId),
-  ]);
+  // Une suspension arrivée depuis l'authentification l'emporte (Y47).
+  const demandee = await c.db
+    .prepare("UPDATE accounts SET state = 'suppression_demandee', suppression_demandee_le = ? WHERE account_id = ? AND gele_le IS NULL")
+    .bind(c.iso, s.accountId)
+    .run();
+  if (!demandee.meta.changes) return compteSuspendu();
+  await c.db.prepare("DELETE FROM sessions WHERE account_id = ?").bind(s.accountId).run();
   c.deps.attendre(
     effacerCompte(c.db, c.cfg.poivre, s.accountId, c.iso, etapesEffacement(c.stockage, { restant: PHOTOS.operationsR2ParPassage })).catch(() => c.deps.journal(JSON.stringify({ evt: "effacement_reporte" }))),
   );
@@ -202,15 +206,17 @@ const toucher: Geste = async (c, req) => {
   const lu = await lireCorps(req);
   if (!lu.ok) return lu.reponse;
   if (!seulement(lu.corps, [])) return requeteInvalide();
-  await synchronise(c, s.accountId).run();
+  await synchronise(c, s.accountId);
   return json(200, { last_sync_at: c.iso });
 };
 
-/** Les routes de photos et d'albums : une session, puis le geste. */
+/** Les routes de photos et d'albums : une session, la synchronisation, puis le
+ *  geste, à l'abri de l'effacement (Y45). */
 function avecSession(geste: (c: Ctx, s: Session, req: Request, p: Params) => Promise<Response>): Geste {
   return async (c, req, p) => {
     const s = await authentifier(c, req);
     if (!s) return nonAuthentifie();
+    await synchronise(c, s.accountId);
     return geste(c, s, req, p);
   };
 }

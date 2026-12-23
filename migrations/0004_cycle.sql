@@ -20,10 +20,15 @@ ALTER TABLE accounts ADD COLUMN envoi_essais INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN envoi_echec_le TEXT;
 
 -- L'effacement en cours (un bail, à l'instant du passage qui le tient) : la
--- synchronisation attend (503). Puis la copie effacée, et son e-mail.
+-- synchronisation attend (503). Puis la copie effacée, et son e-mail encore dû
+-- (l'instant de l'effacement, jusqu'à l'envoi).
 ALTER TABLE accounts ADD COLUMN purge_le TEXT;
 ALTER TABLE accounts ADD COLUMN videe_le TEXT;
-ALTER TABLE accounts ADD COLUMN videe_mail_le TEXT;
+ALTER TABLE accounts ADD COLUMN videe_mail_du TEXT;
+
+-- La dernière connexion ou déconnexion d'un appareil : la ligne de `sessions`
+-- disparaît à la déconnexion, le compte vidé doit s'en souvenir (Y52).
+ALTER TABLE accounts ADD COLUMN connecte_le TEXT;
 
 -- La suspension (Y47), posée par scripts/compte.mjs : le compte ne sert plus,
 -- et rien ne l'efface.

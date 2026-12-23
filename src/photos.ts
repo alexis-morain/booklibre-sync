@@ -7,7 +7,6 @@
 import { PHOTOS } from "./config";
 import { signalerAlertes, type Session } from "./compte";
 import { plus, type Ctx } from "./contexte";
-import { synchronise } from "./cycle";
 import { indisponible, json, lireCorps, nonAuthentifie, requeteInvalide, seulement, tropDeDemandes } from "./http";
 import { cleDuJour, hex } from "./ident";
 import { prendre, rendre, trancheHeure, trancheJour } from "./plafonds";
@@ -147,7 +146,7 @@ export async function begin(c: Ctx, s: Session, req: Request): Promise<Response>
 
   const expire = plus(c.maintenant, PHOTOS.reservationS);
   try {
-    await c.db.batch([
+    const ecritures = [
       ...neufs.map((n) =>
         c.db
           .prepare("INSERT INTO envois (upload_id, account_id, sha256, taille, etat, cree_le, expire_le) VALUES (?, ?, ?, ?, 'attente', ?, ?)")
@@ -156,8 +155,9 @@ export async function begin(c: Ctx, s: Session, req: Request): Promise<Response>
       ...[...reprises.values()].map((id) =>
         c.db.prepare("UPDATE envois SET expire_le = MAX(expire_le, ?) WHERE upload_id = ? AND etat = 'attente'").bind(expire, id),
       ),
-      synchronise(c, s.accountId),
-    ]);
+    ];
+    // Tout est déjà là : D1 refuse un lot vide.
+    if (ecritures.length) await c.db.batch(ecritures);
   } catch (e) {
     if (total > 0) await relacherReservation(c, s.accountId, total).run();
     throw e;
@@ -346,7 +346,6 @@ export async function commit(c: Ctx, s: Session, req: Request): Promise<Response
     }
     results.push({ upload_id: id, ...issue });
   }
-  await synchronise(c, s.accountId).run();
   return json(200, { results, quota: await lireQuota(c, s.accountId) });
 }
 
@@ -374,12 +373,10 @@ export async function urls(c: Ctx, s: Session, req: Request): Promise<Response> 
     if (pretes.has(e)) trouvees.push({ sha256: e, url: await c.stockage.urlGet(cleFinale(s.accountId, e)) });
     else missing.push(e);
   }
-  await synchronise(c, s.accountId).run();
   return json(200, { urls: trouvees, missing, expires_at: plus(c.maintenant, PHOTOS.urlGetS) });
 }
 
 /** GET /v1/quota : la place sur 5 Go, et le nombre de photos prêtes. */
 export async function quota(c: Ctx, s: Session): Promise<Response> {
-  await synchronise(c, s.accountId).run();
   return json(200, await lireQuota(c, s.accountId));
 }

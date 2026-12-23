@@ -106,7 +106,7 @@ without a connection in between, the empty account is deleted like any other.
   7 days before. A skipped cron, a full quota or a failed send moves the date later, never
   earlier; the date in the e-mail is the date that applies.
 - Each step re-reads its conditions in the `UPDATE` that takes it: a sync that lands in
-  between wins. While a copy is being erased, the account's routes answer `503`.
+  between wins, and it is written before the work it covers. While a copy is being erased, the account's routes answer `503`.
 - A failed e-mail is tried once a day, four times in all, then an alert goes out. One that
   was taken and never confirmed (a killed isolate) is not sent twice: it raises an alert.
 - `PURGE_ENABLED = "false"` (both environments today) stops every erasure of this cycle;
@@ -115,7 +115,7 @@ without a connection in between, the empty account is deleted like any other.
   nothing (mail scanners follow links), `POST` restarts the six months. The token is
   random, stored as its SHA-256, tied to one account and one sync date, never logged.
 
-Suspending an account after a report (nothing is erased, every route answers `403
+Suspending an account after a report (nothing is erased, not even old versions past their 30 days, every route answers `403
 account_suspended`, the reason goes out by e-mail at the next 15-minute cron):
 
 ```sh

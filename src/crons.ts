@@ -150,9 +150,8 @@ export async function reconcilier(c: Ctx, pages: number): Promise<Reconciliation
   // Une réservation sans envoi (isolat tué entre la réservation et l'insertion
   // des envois, Y29) ne se rendrait jamais : le cron rend envoi par envoi. Elle
   // se ramène à la somme des envois vivants, à la baisse seulement, pour un
-  // compte sans synchronisation depuis 2 h (un `begin` écrit last_sync_at dans
-  // le batch de ses envois). Fenêtre résiduelle : un `begin` en vol à la
-  // milliseconde du passage ; au pire une réservation sous-comptée d'un lot.
+  // compte sans synchronisation depuis 2 h (un `begin` écrit last_sync_at avant
+  // de réserver, donc un `begin` en vol n'est jamais touché).
   const reserves =
     (
       await c.db
