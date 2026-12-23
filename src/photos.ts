@@ -7,6 +7,7 @@
 import { PHOTOS } from "./config";
 import { signalerAlertes, type Session } from "./compte";
 import { plus, type Ctx } from "./contexte";
+import { synchronise } from "./cycle";
 import { indisponible, json, lireCorps, nonAuthentifie, requeteInvalide, seulement, tropDeDemandes } from "./http";
 import { cleDuJour, hex } from "./ident";
 import { prendre, rendre, trancheHeure, trancheJour } from "./plafonds";
@@ -47,11 +48,6 @@ export async function lireQuota(c: Ctx, accountId: string): Promise<Quota> {
     .bind(accountId)
     .first<{ u: number; r: number; n: number }>();
   return { used_bytes: r?.u ?? 0, reserved_bytes: r?.r ?? 0, limit_bytes: PHOTOS.quotaCompte, photos: r?.n ?? 0 };
-}
-
-/** Tout appel réussi aux routes de photos est une synchronisation (Q24, Y45). */
-export function synchronise(c: Ctx, accountId: string): D1PreparedStatement {
-  return c.db.prepare("UPDATE accounts SET last_sync_at = ? WHERE account_id = ?").bind(c.iso, accountId);
 }
 
 export async function compteurDuCompte(c: Ctx, quoi: string, accountId: string, limite: number, pas: number) {

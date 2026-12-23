@@ -41,7 +41,7 @@ describe("Y7 : start ne dit pas si le compte existe", () => {
   });
 
   it("temps de réponse comparable (mesuré, médiane de 40 appels)", async () => {
-    const b = banc();
+    const b = banc({ EMAILS_PAR_JOUR: "150" });
     // Quarante comptes existants, posés directement en base.
     await env.DB.batch(
       Array.from({ length: 40 }, (_, i) =>
@@ -203,7 +203,7 @@ describe("Y14 : l'acceptation des conditions", () => {
     const b = banc();
     await connecter(b, "a@exemple.fr");
     const a = await env.DB.prepare("SELECT conditions_version, conditions_acceptees_le, cree_le, state FROM accounts").first<Record<string, string>>();
-    expect(a).toEqual({ conditions_version: "2026-12-22", conditions_acceptees_le: "2026-12-22T10:00:00.000Z", cree_le: "2026-12-22T10:00:00.000Z", state: "actif" });
+    expect(a).toEqual({ conditions_version: "2026-12-23", conditions_acceptees_le: "2026-12-22T10:00:00.000Z", cree_le: "2026-12-22T10:00:00.000Z", state: "actif" });
   });
 
   it("une autre version, ou aucune, est refusée avant tout essai de code", async () => {
@@ -212,7 +212,7 @@ describe("Y14 : l'acceptation des conditions", () => {
     const code = b.dernierCode("a@exemple.fr");
     const r = await b.appel("POST", "/v1/auth/verify", { challenge_id: id, code, ...APPAREIL, accept_terms: "2025-01-01" });
     expect(r.status).toBe(400);
-    expect(await r.json()).toEqual({ error: "terms_not_accepted", terms_version: "2026-12-22" });
+    expect(await r.json()).toEqual({ error: "terms_not_accepted", terms_version: "2026-12-23" });
     const { accept_terms: _, ...sans } = APPAREIL;
     expect((await b.appel("POST", "/v1/auth/verify", { challenge_id: id, code, ...sans })).status).toBe(400);
     // Le code n'a pas été entamé.

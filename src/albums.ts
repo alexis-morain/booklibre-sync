@@ -13,7 +13,8 @@ import { JOUR_S, plus, type Ctx } from "./contexte";
 import { indisponible, introuvable, json, lireCorps, requeteInvalide, seulement, tropDeDemandes, vide } from "./http";
 import { hex } from "./ident";
 import { prendre } from "./plafonds";
-import { compteurDuCompte, synchronise } from "./photos";
+import { synchronise } from "./cycle";
+import { compteurDuCompte } from "./photos";
 import { cleAlbum, cleFinale, FORME_SHA256 } from "./stockage";
 
 type Objet = Record<string, unknown>;
@@ -235,7 +236,7 @@ async function ecrire(c: Ctx, s: Session, albumId: string, pre: Pre, env: Envelo
     // refs, ?7 taille, ?8 quota, ?9 instant, puis ce qui est propre au geste ;
     // le plafond global est écrit en clair (une constante).
     const conditions = `(SELECT COUNT(*) FROM photos WHERE account_id = ?1 AND sha256 IN (SELECT value FROM json_each(?5))) = ?6
-      AND (SELECT octets_utilises + octets_reserves FROM accounts WHERE account_id = ?1 AND state = 'actif') + ?7 <= ?8
+      AND (SELECT octets_utilises + octets_reserves FROM accounts WHERE account_id = ?1 AND state = 'actif' AND gele_le IS NULL AND purge_le IS NULL) + ?7 <= ?8
       AND (SELECT COALESCE(SUM(octets_utilises + octets_reserves), 0) FROM accounts) + ?7 <= ${PHOTOS.plafondGlobal}`;
     const communs = [s.accountId, albumId, alea, numero, refsJson, env.refs.length, taille, PHOTOS.quotaCompte, c.iso] as const;
     let premiere: D1PreparedStatement;

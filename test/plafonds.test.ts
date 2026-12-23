@@ -38,7 +38,7 @@ describe("Y9 : les plafonds de start", () => {
   });
 
   it("dix par heure et trente par jour par IP ; une IPv6 compte par /64", async () => {
-    const b = banc();
+    const b = banc({ EMAILS_PAR_JOUR: "150" });
     for (let i = 0; i < 10; i++) expect((await start(b, `x${i}@exemple.fr`, `2001:db8:1:2::${i + 1}`)).status).toBe(202);
     // Une autre adresse du même /64 : même compteur.
     expect((await start(b, "y@exemple.fr", "2001:db8:1:2:ffff::9")).status).toBe(429);
@@ -65,7 +65,7 @@ describe("Y9 : les plafonds de start", () => {
   it("le plafond global des e-mails rend 503, et l'alerte part une fois à 80 %", async () => {
     const b = banc();
     const jour = "2026-12-22";
-    const seuil = Math.ceil(PLAFONDS.emailsGlobalJour * 0.8);
+    const seuil = Math.ceil(Number(env.EMAILS_PAR_JOUR) * 0.8);
     await env.DB.prepare("INSERT INTO compteurs (cle, tranche, n, cree_le) VALUES ('emails-global', ?, ?, ?)")
       .bind(jour, seuil - 2, b.horloge.maintenant.toISOString())
       .run();
@@ -77,7 +77,7 @@ describe("Y9 : les plafonds de start", () => {
     expect(alertes).toHaveLength(1);
     expect(alertes[0]!.subject).toContain("emails_global");
     expect(b.journal).toContain(JSON.stringify({ alerte: "emails_global" }));
-    await env.DB.prepare("UPDATE compteurs SET n = ? WHERE cle = 'emails-global'").bind(PLAFONDS.emailsGlobalJour).run();
+    await env.DB.prepare("UPDATE compteurs SET n = ? WHERE cle = 'emails-global'").bind(Number(env.EMAILS_PAR_JOUR)).run();
     const r = await start(b, "d@exemple.fr", "198.51.100.4");
     expect(r.status).toBe(503);
     expect(await r.text()).toBe('{"error":"unavailable"}');
@@ -171,7 +171,7 @@ describe("Y17 : l'e-mail de nouvel appareil", () => {
     await connecter(b, "a@exemple.fr");
     expect(b.email.envoyes.filter((m) => /appareil/.test(m.subject))).toHaveLength(0);
     avancer(b, 61);
-    await connecter(b, "a@exemple.fr", { device_name: "iPhone de Camille", platform: "ios", accept_terms: "2026-12-22", lang: "en" });
+    await connecter(b, "a@exemple.fr", { device_name: "iPhone de Camille", platform: "ios", accept_terms: "2026-12-23", lang: "en" });
     const m = b.email.envoyes.at(-1)!;
     expect(m.to).toBe("a@exemple.fr");
     expect(m.from).toBe("no-reply@booklibre.app");

@@ -25,7 +25,7 @@ await build({
 });
 const { rediger } = await import(`${pathToFileURL(temp).href}?t=${Date.now()}`);
 
-const LIEN = "https://booklibre.app/garder?t=exemple";
+const LIEN = "https://sync.booklibre.app/garder/exemple";
 const ALBUMS = [
   { titre: "Japon, juin 2019", photos: 300, octets: 1.1e9 },
   { titre: "Kyoto, les jardins", photos: 142, octets: 7.2e8 },
@@ -37,6 +37,7 @@ const EXEMPLES = [
   { genre: "rappel_j30", depuis: "2027-06-22T08:00:00.000Z", echeance: "2027-12-22T00:00:00.000Z", dernierRappel: "2027-12-15T00:00:00.000Z", lien: LIEN, albums: ALBUMS },
   { genre: "rappel_j7", echeance: "2027-12-22T00:00:00.000Z", lien: LIEN, albums: ALBUMS },
   { genre: "copie_effacee", compteSupprimeLe: "2028-01-21T00:00:00.000Z" },
+  { genre: "suspension", motif: "Un album contient des photos publiées sans l'accord de leur auteur.", depuis: "2027-01-10T00:00:00.000Z" },
 ];
 
 rmSync(sortie, { recursive: true, force: true });

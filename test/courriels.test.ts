@@ -1,6 +1,6 @@
 // Les e-mails en HTML : la forme (multipart, aucune ressource, aucun lien
-// dans les codes), l'échappement des valeurs variables, les rappels de S-s5
-// prêts mais pas branchés, et le rendu hors du chemin de la réponse (Y7).
+// dans les codes), l'échappement des valeurs variables, les rappels du
+// cycle à six mois, et le rendu hors du chemin de la réponse (Y7).
 
 import { describe, expect, it } from "vitest";
 import { envoyer, rediger, type Courriel } from "../src/courriels";
@@ -20,6 +20,7 @@ const TOUS: Courriel[] = [
   { genre: "rappel_j30", depuis: "2027-06-22T08:00:00.000Z", echeance: "2027-12-22T00:00:00.000Z", dernierRappel: "2027-12-15T00:00:00.000Z", lien: LIEN, albums: ALBUMS },
   { genre: "rappel_j7", echeance: "2027-12-22T00:00:00.000Z", lien: LIEN, albums: ALBUMS },
   { genre: "copie_effacee", compteSupprimeLe: "2028-01-21T00:00:00.000Z" },
+  { genre: "suspension", motif: "Contenu signalé & <vérifié>", depuis: "2027-01-10T00:00:00.000Z" },
 ];
 const LANGUES: Langue[] = ["fr", "en"];
 const BIDI = /[‎‏‪-‮⁦-⁩]/;
@@ -117,7 +118,7 @@ describe("l'échappement des valeurs variables", () => {
   });
 });
 
-describe("les rappels de S-s5 (prêts, pas branchés)", () => {
+describe("les rappels", () => {
   it("J-30 : dates en clair, un seul bouton vers la page de confirmation", () => {
     const { subject, text, html } = rediger(TOUS[3]!, "fr");
     expect(subject).toBe("Vos albums quitteront nos serveurs le 22 décembre");

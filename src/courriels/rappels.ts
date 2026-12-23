@@ -1,8 +1,7 @@
 // Les e-mails du cycle de vie à six mois (Y46, Y64), d'après les maquettes
 // 9g et 9j : rappel à J-30, dernier rappel à J-7, puis « copie effacée ».
-// Prêts, pas branchés : S-s5 les enverra par `envoyer` (`src/courriels.ts`),
-// avec le lien « Garder ma copie » qu'elle fabrique (Y64 : une page qui
-// demande un clic, jamais un GET qui agit).
+// Envoyés par `src/cycle.ts`, avec le lien « Garder ma copie » (Y64 : une page
+// qui demande un clic, jamais un GET qui agit).
 
 import type { Langue } from "../entrees";
 import { bouton, dateCourte, dateHtml, dateLongue, echapper, lignes, nettoyer, page, para } from "./gabarit";
@@ -90,7 +89,7 @@ function francais(r: Rappel): { subject: string; text: string; html: string } {
           albumsTexte(r.albums, L) +
           `Ce qui est sur votre iPhone, votre Mac ou votre PC ne bouge pas. Seule la copie sur nos serveurs part.\n\n` +
           `Pour la garder 6 mois de plus, ouvrez ce lien, puis confirmez d'un clic sur la page :\n\n    ${lien}\n\n` +
-          `Il ne demande ni code ni mot de passe. Ouvrir Booklibre sur un appareil connecté suffit aussi.\n\n` +
+          `Il ne demande ni code ni mot de passe. Synchroniser un appareil depuis Booklibre suffit aussi ; l'app demandera sans doute de vous reconnecter.\n\n` +
           `Rien à faire si vous n'en voulez plus. Un dernier rappel partira le ${dateCourte(r.dernierRappel, L)}.\n\n` +
           `Booklibre\n`,
         html: page({
@@ -106,7 +105,7 @@ function francais(r: Rappel): { subject: string; text: string; html: string } {
             para("<strong>Ce qui est sur votre iPhone, votre Mac ou votre PC ne bouge pas.</strong> Seule la copie sur nos serveurs part.") +
             bouton(lien, "Garder ma copie") +
             para(
-              "Le bouton ouvre une page de booklibre.app où un clic confirme&nbsp;: la copie est alors gardée 6 mois de plus. Il ne demande ni code ni mot de passe. Ouvrir Booklibre sur un appareil connecté suffit aussi.",
+              "Le bouton ouvre une page de booklibre.app où un clic confirme&nbsp;: la copie est alors gardée 6 mois de plus. Il ne demande ni code ni mot de passe. Synchroniser un appareil depuis Booklibre suffit aussi&nbsp;; l’app demandera sans doute de vous reconnecter.",
               true,
               "0 0 12px",
             ) +
@@ -200,7 +199,7 @@ function anglais(r: Rappel): { subject: string; text: string; html: string } {
           albumsTexte(r.albums, L) +
           `What is on your iPhone, your Mac or your PC does not move. Only the copy on our servers goes.\n\n` +
           `To keep it 6 more months, open this link, then confirm with one click on the page:\n\n    ${lien}\n\n` +
-          `It asks for no code and no password. Opening Booklibre on a signed-in device works too.\n\n` +
+          `It asks for no code and no password. Syncing a device from Booklibre works too; the app will probably ask you to sign in again.\n\n` +
           `Nothing to do if you no longer want it. A last reminder will go out on ${dateCourte(r.dernierRappel, L)}.\n\n` +
           `Booklibre\n`,
         html: page({
@@ -216,7 +215,7 @@ function anglais(r: Rappel): { subject: string; text: string; html: string } {
             para("<strong>What is on your iPhone, your Mac or your PC does not move.</strong> Only the copy on our servers goes.") +
             bouton(lien, "Keep my copy") +
             para(
-              "The button opens a page on booklibre.app where one click confirms: the copy is then kept 6 more months. It asks for no code and no password. Opening Booklibre on a signed-in device works too.",
+              "The button opens a page on booklibre.app where one click confirms: the copy is then kept 6 more months. It asks for no code and no password. Syncing a device from Booklibre works too; the app will probably ask you to sign in again.",
               true,
               "0 0 12px",
             ) +

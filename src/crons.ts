@@ -2,11 +2,12 @@
 // orphelins de `u/` et les effacements en attente (Y24, Y32). Chaque jour à
 // 03:00 UTC : les purges D1, les effacements en attente et la réconciliation
 // des photos et des albums (Y31), les versions d'album et les photos que plus
-// rien ne cite (Y41, Y44). Le cycle de vie à six mois viendra en S-s5.
+// rien ne cite (Y41, Y44). Le cycle de vie à six mois (`src/cycle.ts`) passe dans les deux.
 
 import { passageAlbums } from "./albums";
 import { ALBUMS, COMPTEURS_GARDES_H, DEFIS_GARDES_H, EFFACEMENTS_PAR_PASSAGE, lireConfig, PHOTOS, SESSION_ABSOLUE_J, SESSION_GLISSANTE_J, SUPPRESSIONS_GARDEES_J, type Env } from "./config";
 import { effacerCompte, etapesEffacement, signalerAlertes, type Budget } from "./compte";
+import { passageCycle } from "./cycle";
 import { creerCtx, JOUR_S, plus, type Ctx, type Dependances } from "./contexte";
 import { cleAlbum } from "./stockage";
 
@@ -104,7 +105,8 @@ export async function passageDuQuart(env: Env, deps: Dependances): Promise<void>
   const expires = await relacherExpires(c, budget);
   const orphelins = await ramasserOrphelins(c, budget);
   const { effaces, reportes } = await effacementsEnAttente(c, budget);
-  deps.journal(JSON.stringify({ cron: CRON_QUART, expires, orphelins, effaces, reportes }));
+  const cycle = await passageCycle(c, budget, false);
+  deps.journal(JSON.stringify({ cron: CRON_QUART, expires, orphelins, effaces, reportes, cycle }));
 }
 
 export interface Reconciliation {
@@ -272,6 +274,8 @@ export async function passageDuJour(env: Env, deps: Dependances): Promise<void> 
     db.prepare("DELETE FROM alertes WHERE quand < ?").bind(plus(maintenant, -30 * JOUR_S)),
   ]);
   const budget: Budget = { restant: PHOTOS.operationsR2ParPassage };
+  // Le cycle d'abord : un compte vidé qu'il condamne s'efface dans la foulée.
+  const cycle = await passageCycle(c, budget, true);
   const { effaces, reportes } = await effacementsEnAttente(c, budget);
   // Les albums avant la réconciliation : ce qu'ils libèrent est relu juste après.
   const albums = await passageAlbums(c, budget);
@@ -286,6 +290,7 @@ export async function passageDuJour(env: Env, deps: Dependances): Promise<void> 
       purges: r.map((x) => x.meta.changes),
       effaces,
       reportes,
+      cycle,
       albums,
       reconciliation: rec,
     }),

@@ -1,5 +1,5 @@
-// Les huit routes du compte (S-s2), les quatre des photos (S-s3) et les six
-// des albums (S-s4).
+// Les huit routes du compte (S-s2), les quatre des photos (S-s3), les six des
+// albums (S-s4) et la page « Garder ma copie » (S-s5).
 // Aucun CORS (Y18) : une requête OPTIONS est une route inconnue.
 
 import { lireConfig, PHOTOS, type Env } from "./config";
@@ -17,14 +17,16 @@ import {
   signalerNouvelAppareil,
   type Session,
 } from "./compte";
+import { FORME_JETON_GARDE, synchronise } from "./cycle";
+import { confirmerGarde, montrerGarde } from "./page-garde";
 import * as photos from "./photos";
 import * as albums from "./albums";
 import { FORME_ALBUM } from "./stockage";
 import { lireAppareil, lireLangue, lirePlateforme, normaliserEmail } from "./entrees";
-import { codeRefuse, indisponible, introuvable, json, lireCorps, nonAuthentifie, requeteInvalide, seulement, vide } from "./http";
+import { codeRefuse, compteSuspendu, indisponible, introuvable, json, lireCorps, nonAuthentifie, Refus, requeteInvalide, seulement, vide } from "./http";
 import { compteNeuf, jetonPresente } from "./ident";
 
-/** `id` : l'album du chemin, déjà passé à son motif ; `recherche` : la
+/** `id` : l'album ou le jeton du chemin, déjà passé à son motif ; `recherche` : la
  *  chaîne de requête, permise à la seule route qui la lit. */
 interface Params {
   id: string;
@@ -65,14 +67,16 @@ const verify: Geste = async (c, req) => {
   if (essai instanceof Response) return essai;
 
   const existant = await c.db
-    .prepare("SELECT account_id, state FROM accounts WHERE email = ?")
+    .prepare("SELECT account_id, state, gele_le FROM accounts WHERE email = ?")
     .bind(essai.email)
-    .first<{ account_id: string; state: string }>();
+    .first<{ account_id: string; state: string; gele_le: string | null }>();
   const nouveau = !existant || existant.state !== "actif";
   // Le code se sert d'abord (une seule vérification passe, Y8), puis la
   // création se compte (Y10) : au plafond, le code est perdu et il faudra en
   // redemander un, mais une course ne prend jamais plusieurs places.
   if (!(await essai.marquer())) return codeRefuse();
+  // Dit seulement à qui détient la boîte (Y7) : le code vient d'être vérifié.
+  if (existant && !nouveau && existant.gele_le !== null) return compteSuspendu();
   if (nouveau) {
     const creation = await prendreCreation(c, ip);
     if (!creation.ok) return creation.reponse;
@@ -93,20 +97,22 @@ const verify: Geste = async (c, req) => {
     }
     await c.db
       .prepare(
-        `INSERT INTO accounts (account_id, email, cree_le, last_sync_at, state, conditions_version, conditions_acceptees_le)
-         VALUES (?, ?, ?, NULL, 'actif', ?, ?) ON CONFLICT (email) DO NOTHING`,
+        `INSERT INTO accounts (account_id, email, cree_le, last_sync_at, state, conditions_version, conditions_acceptees_le, langue)
+         VALUES (?, ?, ?, NULL, 'actif', ?, ?, ?) ON CONFLICT (email) DO NOTHING`,
       )
-      .bind(compteNeuf(), essai.email, c.iso, c.cfg.conditionsVersion, c.iso)
+      .bind(compteNeuf(), essai.email, c.iso, c.cfg.conditionsVersion, c.iso, langue)
       .run();
     const cree = await c.db.prepare("SELECT account_id, state FROM accounts WHERE email = ?").bind(essai.email).first<{ account_id: string; state: string }>();
     if (!cree || cree.state !== "actif") return indisponible();
     accountId = cree.account_id;
   } else {
     accountId = existant.account_id;
-    await c.db
-      .prepare("UPDATE accounts SET conditions_version = ?, conditions_acceptees_le = ? WHERE account_id = ? AND conditions_version <> ?")
-      .bind(c.cfg.conditionsVersion, c.iso, accountId, c.cfg.conditionsVersion)
-      .run();
+    await c.db.batch([
+      c.db
+        .prepare("UPDATE accounts SET conditions_version = ?, conditions_acceptees_le = ? WHERE account_id = ? AND conditions_version <> ?")
+        .bind(c.cfg.conditionsVersion, c.iso, accountId, c.cfg.conditionsVersion),
+      c.db.prepare("UPDATE accounts SET langue = ? WHERE account_id = ?").bind(langue, accountId),
+    ]);
   }
   const jeton = await ouvrirSession(c, accountId, appareil, plateforme, jetonPresente(req));
   if (!nouveau) await signalerNouvelAppareil(c, essai.email, appareil, plateforme, langue);
@@ -196,7 +202,7 @@ const toucher: Geste = async (c, req) => {
   const lu = await lireCorps(req);
   if (!lu.ok) return lu.reponse;
   if (!seulement(lu.corps, [])) return requeteInvalide();
-  await c.db.prepare("UPDATE accounts SET last_sync_at = ? WHERE account_id = ?").bind(c.iso, s.accountId).run();
+  await synchronise(c, s.accountId).run();
   return json(200, { last_sync_at: c.iso });
 };
 
@@ -228,6 +234,11 @@ const ROUTES: Record<string, Geste> = {
   "DELETE /v1/albums/{id}": avecSession((c, s, req, p) => albums.supprimerAlbum(c, s, p.id, req)),
   "GET /v1/albums/{id}/versions": avecSession((c, s, _req, p) => albums.versions(c, s, p.id)),
   "POST /v1/albums/{id}/ecarter": avecSession((c, s, req, p) => albums.ecarter(c, s, p.id, req)),
+  // La page « Garder ma copie » (Y64) : le jeton est tout ce qu'elle demande.
+  "GET /garder/{jeton}": (c, _req, p) => montrerGarde(c, p.id, "fr"),
+  "POST /garder/{jeton}": (c, _req, p) => confirmerGarde(c, p.id, "fr"),
+  "GET /keep/{jeton}": (c, _req, p) => montrerGarde(c, p.id, "en"),
+  "POST /keep/{jeton}": (c, _req, p) => confirmerGarde(c, p.id, "en"),
 };
 
 /** La seule route qui lit une chaîne de requête (`?version=n`). */
@@ -239,6 +250,8 @@ const AVEC_RECHERCHE = new Set(["GET /v1/albums/{id}"]);
 function resoudre(methode: string, chemin: string): { nom: string; id: string } {
   const m = /^\/v1\/albums\/([^/]+)(\/versions|\/ecarter)?$/.exec(chemin);
   if (m && FORME_ALBUM.test(m[1]!)) return { nom: `${methode} /v1/albums/{id}${m[2] ?? ""}`, id: m[1]! };
+  const g = /^\/(garder|keep)\/([^/]+)$/.exec(chemin);
+  if (g && FORME_JETON_GARDE.test(g[2]!)) return { nom: `${methode} /${g[1]}/{jeton}`, id: g[2]! };
   return { nom: `${methode} ${chemin}`, id: "" };
 }
 
@@ -258,9 +271,12 @@ export async function traiter(req: Request, env: Env, deps: Dependances): Promis
   } else {
     try {
       reponse = await geste(creerCtx(cfg, env.DB, deps), req, { id, recherche: url.search });
-    } catch {
-      deps.journal(JSON.stringify({ route, evt: "exception" }));
-      reponse = json(500, { error: "internal" });
+    } catch (e) {
+      if (e instanceof Refus) reponse = e.reponse;
+      else {
+        deps.journal(JSON.stringify({ route, evt: "exception" }));
+        reponse = json(500, { error: "internal" });
+      }
     }
   }
   deps.journal(JSON.stringify({ route, statut: reponse.status }));

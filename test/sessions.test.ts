@@ -82,7 +82,7 @@ describe("Y16 : une, toutes, la liste", () => {
     const b = banc();
     const mac = await connecter(b, "a@exemple.fr");
     avancer(b, 61);
-    const iphone = await connecter(b, "a@exemple.fr", { device_name: "iPhone", platform: "ios", accept_terms: "2026-12-22", lang: "fr" });
+    const iphone = await connecter(b, "a@exemple.fr", { device_name: "iPhone", platform: "ios", accept_terms: "2026-12-23", lang: "fr" });
     const r = await b.appel("GET", "/v1/sessions", undefined, porteur(mac));
     const { sessions } = (await r.json()) as { sessions: Record<string, unknown>[] };
     expect(sessions).toHaveLength(2);

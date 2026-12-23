@@ -47,6 +47,18 @@ export function indisponible(): Response {
   return json(503, { error: "unavailable" });
 }
 
+/** Un compte suspendu sur signalement (Y47) : l'app doit pouvoir le dire. */
+export function compteSuspendu(): Response {
+  return json(403, { error: "account_suspended" });
+}
+
+/** Une réponse levée depuis l'authentification : `traiter` la rend telle quelle. */
+export class Refus extends Error {
+  constructor(readonly reponse: Response) {
+    super("refus");
+  }
+}
+
 export type Lu = { ok: true; corps: Record<string, unknown> } | { ok: false; reponse: Response };
 
 /** Lit un corps JSON : `application/json` exigé (415), 4 Ko au plus (413 ;
