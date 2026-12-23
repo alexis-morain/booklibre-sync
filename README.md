@@ -28,6 +28,8 @@ closed schemas). Sessions use
 | `DELETE /v1/sessions` | yes | – | `204`, every session of the account |
 | `POST /v1/account/delete/start` | yes | `lang?` | `202 {challenge_id}`, a deletion code to the account's address |
 | `DELETE /v1/account` | yes | `challenge_id`, `code` | `202 {state: "deletion_requested"}`, sessions end at once |
+| `GET /garder/{token}`, `GET /keep/{token}` | link | – | the "Keep my copy" page, FR or EN; reads only |
+| `POST /garder/{token}`, `POST /keep/{token}` | link | – | the copy is kept six more months; replayed, nothing more |
 | `POST /v1/sync/touch` | yes | `{}` | `200 {last_sync_at}` |
 | `POST /v1/photos/begin` | yes | `photos: [{sha256, size}]`, 1 to 100 | `200 {photos: [{sha256, state: "present"} \| {sha256, state: "upload", upload_id, url, headers, expires_at}], quota}` |
 | `POST /v1/photos/commit` | yes | `upload_ids`, 1 to 100 | `200 {results: [{upload_id, state, reason?, sha256?}], quota}` |
@@ -88,10 +90,40 @@ Every album call counts as a sync.
 Codes: six digits, ten minutes, five tries, one valid code per address, single use.
 Errors: `400 invalid_code` (wrong, unknown, expired or used: the same bytes),
 `400 invalid_request`, `400 terms_not_accepted`, `400 unsupported_schema`,
-`400 album_refused`, `400 refs_incomplete`, `401 unauthenticated`, `404 not_found`,
+`400 album_refused`, `400 refs_incomplete`, `401 unauthenticated`, `403 account_suspended`, `404 not_found`,
 `409 photos_manquantes`, `409 version_is_current`, `412 version_conflict`,
 `413`, `415`, `428 precondition_required`, `429 too_many_requests`, `503 unavailable`,
 `507 quota_exceeded`, `507 album_limit`.
+
+## Six months without a sync
+
+Every sync, from any device, restarts the count (`accounts.last_sync_at`; the creation
+date until something has travelled). At 150 days a first e-mail, at 173 a last one, at 180
+the copy is erased (R2 first, then the rows), with an e-mail saying so. 30 days later,
+without a connection in between, the empty account is deleted like any other.
+
+- No erasure unless both reminders were accepted by the mail service, the second at least
+  7 days before. A skipped cron, a full quota or a failed send moves the date later, never
+  earlier; the date in the e-mail is the date that applies.
+- Each step re-reads its conditions in the `UPDATE` that takes it: a sync that lands in
+  between wins, and it is written before the work it covers. While a copy is being erased, the account's routes answer `503`.
+- A failed e-mail is tried once a day, four times in all, then an alert goes out. One that
+  was taken and never confirmed (a killed isolate) is not sent twice: it raises an alert.
+- `PURGE_ENABLED = "false"` (both environments today) stops every erasure of this cycle;
+  the e-mails still go out. 50 accounts per pass.
+- "Keep my copy": the link in the reminders opens a page with one button. `GET` changes
+  nothing (mail scanners follow links), `POST` restarts the six months. The token is
+  random, stored as its SHA-256, tied to one account and one sync date, never logged.
+
+Suspending an account after a report (nothing is erased, not even old versions past their 30 days, every route answers `403
+account_suspended`, the reason goes out by e-mail at the next 15-minute cron):
+
+```sh
+node scripts/compte.mjs voir reel <address or account_id> --executer
+node scripts/compte.mjs geler reel <address or account_id> "<reason>" --executer   # undo: degeler
+```
+
+Without `--executer` the script prints its SQL and stops.
 
 ## Run it locally
 
@@ -115,7 +147,10 @@ is miniflare's and the S3 copy is simulated. The album journey runs in the tests
 
 Variables in `wrangler.toml`, per environment: `MODE`, `CONDITIONS_VERSION`,
 `EXPEDITEUR`, `ALERTE_DESTINATAIRE`, `R2_ACCOUNT_ID`, `R2_BUCKET` (must be
-`booklibre-sync-<MODE>`). Secrets, never in a file: `CODE_PEPPER` (drawn fresh),
+`booklibre-sync-<MODE>`), `PURGE_ENABLED` (`"true"` or `"false"`), `EMAILS_PAR_JOUR` (codes
+and new devices) and `RAPPELS_PAR_JOUR` (the six-month cycle), 170 at most together in one
+environment since the Cloudflare account sends 200 e-mails a day in all, and
+`ADRESSE_PUBLIQUE` (the Worker's origin, for the "Keep my copy" link). Secrets, never in a file: `CODE_PEPPER` (drawn fresh),
 `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 API token limited to that
 environment's bucket, Object Read & Write), set by:
 
@@ -148,8 +183,9 @@ it, `commit` checks everything again.
 ## Crons
 
 Every 15 minutes: expired reservations released and their uploads deleted, orphans of
-`u/` older than 3 hours deleted, pending account deletions advanced. Every day at 03:00
-UTC: D1 purges, pending deletions; album versions replaced or discarded more than 30 days
+`u/` older than 3 hours deleted, pending account deletions advanced, copies past their date
+erased, erasure and suspension e-mails sent. Every day at 03:00 UTC: D1 purges, the
+six-month cycle, pending deletions; album versions replaced or discarded more than 30 days
 ago, deleted albums left with no version, and photos no kept version has cited for 30
 days (or never cited, uploaded more than 30 days ago, with no upload open); then the
 reconciliation (quota counters against the sum of photo and album rows, `a/` against the
@@ -166,8 +202,8 @@ styles, 560 px, the system font, a dark mode through `color-scheme`, no image, n
 script, no remote resource, no tracking. The brand mark is drawn with table cells, so
 nothing is fetched when a message is opened. Code e-mails hold no link at all. Every
 variable value (device name, album title) is escaped, and invisible or bidi characters
-become U+FFFD. Templates live in `src/courriels.ts` and `src/courriels/`; the six-month
-reminders (`rappel_j30`, `rappel_j7`, `copie_effacee`) are ready but not sent yet.
+become U+FFFD. Templates live in `src/courriels.ts` and `src/courriels/`; `src/cycle.ts`
+sends the six-month reminders.
 
 ```sh
 npm run apercu-courriels   # every e-mail, FR and EN, as .html and .txt in apercus/ (ignored)

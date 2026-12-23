@@ -14,12 +14,13 @@ déployées. D1 et buckets R2 `eu` créés le 22/12 (`docs/mesures/2026-12-22-sa
 S-s4 : les albums (versions immuables en R2, métadonnées en D1, `If-Match` obligatoire,
 412 avec appareil et heure, écart gardé 30 jours, photos ramassées 30 jours après la
 dernière version qui les cite), testés en local, pas déployés : migration `0003_albums.sql`
-à appliquer au sandbox avant le déploiement. Cycle de vie à six mois et pages (S-s5)
-restent à faire.
+à appliquer au sandbox avant le déploiement. S-s5 : le cycle à six mois
+(rappels, « Garder ma copie », effacement, compte vidé, suspension), testé en local,
+`PURGE_ENABLED` faux partout : migration `0004_cycle.sql`. Déploiement au réel : S-s6.
 
 ## Les modules
 
-- `src/routes.ts` : les dix-huit routes (`{id}` d'album résolu au motif UUID v4, seule
+- `src/routes.ts` : les dix-huit routes de l'API et la page « Garder ma copie » (`{id}` d'album résolu au motif UUID v4, seule
   la lecture d'un album accepte `?version=n`), le contrôle de cohérence (503 sans configuration
   entière), une ligne de journal par requête (route et statut, rien d'autre).
 - `src/compte.ts` : défis (codes), essais, sessions, effacement d'un compte.
@@ -28,7 +29,7 @@ restent à faire.
 - `src/entrees.ts` : e-mail normalisé, nom d'appareil, plateforme, langue.
 - `src/courriels.ts` : les e-mails, FR et EN, en texte et HTML (multipart), sans lien dans
   les codes ; `src/courriels/gabarit.ts` (coquille HTML, échappement, dates),
-  `src/courriels/rappels.ts` (J-30, J-7, copie effacée : prêts, pas branchés).
+  `src/courriels/rappels.ts` (J-30, J-7, copie effacée).
   Aperçu : `npm run apercu-courriels` (dossier `apercus/`, ignoré).
 - `src/config.ts` : variables lues strictement, plafonds et durées en constantes.
 - `src/photos.ts` : `begin`, `commit`, `urls`, `quota` ; réservation en un UPDATE.
@@ -37,6 +38,11 @@ restent à faire.
 - `src/albums.ts` : enveloppe (Y37, Y38), écriture en un batch dont la première
   instruction porte toutes les conditions (Y39 à Y43), écart (Q17), suppression, purge
   des versions et ramassage des photos (`refs_n`, `liberee_le`, Y44).
+- `src/cycle.ts` : six mois sans synchronisation (Y45, Y46, Y52, Y64). Toute écriture de
+  `last_sync_at` passe par `synchronise`, qui réarme les rappels (`src/rearme.ts`).
+- `src/page-garde.ts` : la page « Garder ma copie », sans script, GET sans effet.
+- `src/gestion.ts` : le SQL de `scripts/compte.mjs` (voir, geler, degeler, bloques,
+  relancer), aucune route ne l'appelle.
 - `src/crons.ts` : 15 min (expirés, orphelins `u/`, effacements) ; 03:00 (purges,
   effacements, albums, réconciliation D1 ↔ R2 photos et albums, comptes de références).
 

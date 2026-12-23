@@ -33,8 +33,8 @@ enabled = false
 [env.sandbox.vars]
 MODE = "sandbox"
 # La version des conditions de la synchronisation que l'app doit présenter à
-# la vérification (Y14). Elle change avec la page des conditions (S-s5).
-CONDITIONS_VERSION = "2026-12-22"
+# la vérification (Y14) : la date des conditions de booklibre.app/sync/.
+CONDITIONS_VERSION = "2026-12-23"
 EXPEDITEUR = "no-reply@booklibre.app"
 # Où vont les alertes à 80 % des plafonds globaux (Y9) : une adresse du
 # domaine, redirigée chez Alexis par Email Routing.
@@ -43,6 +43,15 @@ ALERTE_DESTINATAIRE = "alerts@booklibre.app"
 # Cloudflare (Alex Projects) et le nom du bucket, qui doit suivre MODE.
 R2_ACCOUNT_ID = "c1ff7348bd271fe738eea4467e6d4d88"
 R2_BUCKET = "booklibre-sync-sandbox"
+# Le cycle à six mois (S-s5). PURGE_ENABLED coupe tout effacement du cycle ;
+# il ne passe à "true" que sur décision d'Alexis (S-s6).
+PURGE_ENABLED = "false"
+# Le compte Cloudflare envoie 200 e-mails par jour en tout. Réel 110 + 40,
+# sandbox 15 + 5 : 170, et 30 pour les alertes et le relais.
+EMAILS_PAR_JOUR = "15"
+RAPPELS_PAR_JOUR = "5"
+# L'origine des liens « Garder ma copie » (Y64).
+ADRESSE_PUBLIQUE = "https://booklibre-sync-sandbox.alexis-c1f.workers.dev"
 
 [env.sandbox.triggers]
 # Toutes les 15 minutes : réservations expirées, orphelins de u/, effacements
@@ -79,11 +88,16 @@ enabled = false
 
 [env.reel.vars]
 MODE = "reel"
-CONDITIONS_VERSION = "2026-12-22"
+CONDITIONS_VERSION = "2026-12-23"
 EXPEDITEUR = "no-reply@booklibre.app"
 ALERTE_DESTINATAIRE = "alerts@booklibre.app"
 R2_ACCOUNT_ID = "c1ff7348bd271fe738eea4467e6d4d88"
 R2_BUCKET = "booklibre-sync-reel"
+PURGE_ENABLED = "false"
+EMAILS_PAR_JOUR = "110"
+RAPPELS_PAR_JOUR = "40"
+# Le domaine se pose en S-s6 ; ce nom-ci est à confirmer avant.
+ADRESSE_PUBLIQUE = "https://sync.booklibre.app"
 
 [env.reel.triggers]
 crons = ["*/15 * * * *", "0 3 * * *"]

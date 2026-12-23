@@ -29,6 +29,10 @@ const ROUTES: [string, string][] = [
   ["DELETE", "/v1/albums/6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c"],
   ["GET", "/v1/albums/6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c/versions"],
   ["POST", "/v1/albums/6f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c/ecarter"],
+  ["GET", `/garder/${"A".repeat(43)}`],
+  ["POST", `/garder/${"A".repeat(43)}`],
+  ["GET", `/keep/${"A".repeat(43)}`],
+  ["POST", `/keep/${"A".repeat(43)}`],
 ];
 
 describe("Y13 : l'e-mail normalisé", () => {
@@ -225,6 +229,15 @@ describe("Y20 : MODE absent ou configuration bancale, 503 partout", () => {
       { R2_ACCOUNT_ID: "pas-un-compte" },
       // Le sandbox qui signerait vers le bucket du réel.
       { R2_BUCKET: "booklibre-sync-reel" },
+      { PURGE_ENABLED: undefined },
+      { PURGE_ENABLED: "1" },
+      { EMAILS_PAR_JOUR: undefined },
+      { EMAILS_PAR_JOUR: "0" },
+      { RAPPELS_PAR_JOUR: "beaucoup" },
+      // À lui seul, plus que le quota du compte Cloudflare n'en laisse.
+      { EMAILS_PAR_JOUR: "150", RAPPELS_PAR_JOUR: "40" },
+      { ADRESSE_PUBLIQUE: undefined },
+      { ADRESSE_PUBLIQUE: "https://ailleurs.example" },
     ]) {
       const b = banc(surcharge);
       for (const [m, p] of ROUTES) {
@@ -260,6 +273,18 @@ describe("Y20 : MODE absent ou configuration bancale, 503 partout", () => {
     expect(s["env.sandbox.vars"]!.R2_BUCKET).toBe('"booklibre-sync-sandbox"');
     expect(s["env.reel.vars"]!.R2_BUCKET).toBe('"booklibre-sync-reel"');
     expect(wranglerToml).not.toMatch(/^\[\[r2_buckets\]\]/m);
+  });
+});
+
+describe("Y46 : la purge et le quota d'envoi dans wrangler.toml", () => {
+  it("PURGE_ENABLED faux aux deux environnements ; moins de 200 e-mails par jour à eux deux", () => {
+    const s = sectionsToml(wranglerToml);
+    let total = 0;
+    for (const e of ["env.sandbox.vars", "env.reel.vars"]) {
+      expect(s[e]!.PURGE_ENABLED).toBe('"false"');
+      total += Number(JSON.parse(s[e]!.EMAILS_PAR_JOUR!)) + Number(JSON.parse(s[e]!.RAPPELS_PAR_JOUR!));
+    }
+    expect(total).toBeLessThanOrEqual(170);
   });
 });
 

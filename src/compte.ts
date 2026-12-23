@@ -4,7 +4,7 @@ import { CODE_DUREE_S, CODE_ESSAIS, PLAFONDS, SESSION_ABSOLUE_J, SESSION_GLISSAN
 import { JOUR_S, plus, type Ctx } from "./contexte";
 import { envoyer, envoyerAlerte } from "./courriels";
 import type { Langue, Plateforme } from "./entrees";
-import { codeRefuse, indisponible, tropDeDemandes } from "./http";
+import { codeRefuse, compteSuspendu, indisponible, Refus, tropDeDemandes } from "./http";
 import {
   cleDuJour,
   codeNeuf,
@@ -48,7 +48,7 @@ async function compteursEnvoi(c: Ctx, email: string): Promise<Compteur[]> {
   const jour = trancheJour(c.maintenant);
   return [
     { cle: await cleDuJour(c.cfg.poivre, jour, `start-email:${email}`), tranche: jour, limite: PLAFONDS.startParEmailJour },
-    { cle: "emails-global", tranche: jour, limite: PLAFONDS.emailsGlobalJour, global: "emails_global" },
+    { cle: "emails-global", tranche: jour, limite: c.cfg.emailsParJour, global: "emails_global" },
   ];
 }
 
@@ -225,11 +225,11 @@ export async function authentifier(c: Ctx, req: Request): Promise<Session | null
   const sha = await sha256Hex(jeton);
   const s = await c.db
     .prepare(
-      `SELECT s.account_id, s.cree_le, s.last_used, s.appareil, s.plateforme, a.state, a.email
+      `SELECT s.account_id, s.cree_le, s.last_used, s.appareil, s.plateforme, a.state, a.email, a.gele_le, a.purge_le
        FROM sessions s JOIN accounts a ON a.account_id = s.account_id WHERE s.jeton_sha256 = ?`,
     )
     .bind(sha)
-    .first<{ account_id: string; cree_le: string; last_used: string; appareil: string; plateforme: string; state: string; email: string }>();
+    .first<{ account_id: string; cree_le: string; last_used: string; appareil: string; plateforme: string; state: string; email: string; gele_le: string | null; purge_le: string | null }>();
   if (!s) return null;
   const glissante = plus(c.maintenant, -SESSION_GLISSANTE_J * JOUR_S);
   const absolue = plus(c.maintenant, -SESSION_ABSOLUE_J * JOUR_S);
@@ -237,6 +237,10 @@ export async function authentifier(c: Ctx, req: Request): Promise<Session | null
     await c.db.prepare("DELETE FROM sessions WHERE jeton_sha256 = ?").bind(sha).run();
     return null;
   }
+  // Suspendu (Y47) : aucune route ne sert, pas même la suppression. Copie en
+  // cours d'effacement (Y46) : l'app réessaie un peu plus tard.
+  if (s.gele_le !== null) throw new Refus(compteSuspendu());
+  if (s.purge_le !== null) throw new Refus(indisponible());
   await c.db.prepare("UPDATE sessions SET last_used = ? WHERE jeton_sha256 = ?").bind(c.iso, sha).run();
   return { accountId: s.account_id, jetonSha256: sha, email: s.email, appareil: s.appareil, plateforme: s.plateforme };
 }
@@ -295,6 +299,7 @@ export async function effacerCompte(db: D1Database, poivre: string, accountId: s
     db.prepare("DELETE FROM photos WHERE account_id = ?").bind(accountId),
     db.prepare("DELETE FROM album_versions WHERE account_id = ?").bind(accountId),
     db.prepare("DELETE FROM albums WHERE account_id = ?").bind(accountId),
+    db.prepare("DELETE FROM liens_garde WHERE account_id = ?").bind(accountId),
     db.prepare("DELETE FROM challenges WHERE email = ?").bind(a.email),
     db.prepare("DELETE FROM accounts WHERE account_id = ? AND state = 'suppression_demandee'").bind(accountId),
     db.prepare("INSERT INTO suppressions (account_hmac, efface_le) VALUES (?, ?) ON CONFLICT (account_hmac) DO NOTHING").bind(

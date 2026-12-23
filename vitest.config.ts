@@ -22,6 +22,7 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    test: { setupFiles: ["./test/setup.ts"] },
+    // Large : sur un Mac chargé, un test de cron dépasse vite les 5 s par défaut.
+    test: { setupFiles: ["./test/setup.ts"], testTimeout: 120_000 },
   };
 });

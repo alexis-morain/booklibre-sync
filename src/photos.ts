@@ -49,11 +49,6 @@ export async function lireQuota(c: Ctx, accountId: string): Promise<Quota> {
   return { used_bytes: r?.u ?? 0, reserved_bytes: r?.r ?? 0, limit_bytes: PHOTOS.quotaCompte, photos: r?.n ?? 0 };
 }
 
-/** Tout appel réussi aux routes de photos est une synchronisation (Q24, Y45). */
-export function synchronise(c: Ctx, accountId: string): D1PreparedStatement {
-  return c.db.prepare("UPDATE accounts SET last_sync_at = ? WHERE account_id = ?").bind(c.iso, accountId);
-}
-
 export async function compteurDuCompte(c: Ctx, quoi: string, accountId: string, limite: number, pas: number) {
   const jour = trancheJour(c.maintenant);
   return { cle: await cleDuJour(c.cfg.poivre, jour, `${quoi}:${accountId}`), tranche: trancheHeure(c.maintenant), limite, pas };
@@ -151,7 +146,7 @@ export async function begin(c: Ctx, s: Session, req: Request): Promise<Response>
 
   const expire = plus(c.maintenant, PHOTOS.reservationS);
   try {
-    await c.db.batch([
+    const ecritures = [
       ...neufs.map((n) =>
         c.db
           .prepare("INSERT INTO envois (upload_id, account_id, sha256, taille, etat, cree_le, expire_le) VALUES (?, ?, ?, ?, 'attente', ?, ?)")
@@ -160,8 +155,9 @@ export async function begin(c: Ctx, s: Session, req: Request): Promise<Response>
       ...[...reprises.values()].map((id) =>
         c.db.prepare("UPDATE envois SET expire_le = MAX(expire_le, ?) WHERE upload_id = ? AND etat = 'attente'").bind(expire, id),
       ),
-      synchronise(c, s.accountId),
-    ]);
+    ];
+    // Tout est déjà là : D1 refuse un lot vide.
+    if (ecritures.length) await c.db.batch(ecritures);
   } catch (e) {
     if (total > 0) await relacherReservation(c, s.accountId, total).run();
     throw e;
@@ -350,7 +346,6 @@ export async function commit(c: Ctx, s: Session, req: Request): Promise<Response
     }
     results.push({ upload_id: id, ...issue });
   }
-  await synchronise(c, s.accountId).run();
   return json(200, { results, quota: await lireQuota(c, s.accountId) });
 }
 
@@ -378,12 +373,10 @@ export async function urls(c: Ctx, s: Session, req: Request): Promise<Response> 
     if (pretes.has(e)) trouvees.push({ sha256: e, url: await c.stockage.urlGet(cleFinale(s.accountId, e)) });
     else missing.push(e);
   }
-  await synchronise(c, s.accountId).run();
   return json(200, { urls: trouvees, missing, expires_at: plus(c.maintenant, PHOTOS.urlGetS) });
 }
 
 /** GET /v1/quota : la place sur 5 Go, et le nombre de photos prêtes. */
 export async function quota(c: Ctx, s: Session): Promise<Response> {
-  await synchronise(c, s.accountId).run();
   return json(200, await lireQuota(c, s.accountId));
 }

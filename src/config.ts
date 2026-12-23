@@ -19,6 +19,14 @@ export interface Env {
   /** Le jeton R2 limité au bucket de l'environnement (secrets). */
   R2_ACCESS_KEY_ID?: unknown;
   R2_SECRET_ACCESS_KEY?: unknown;
+  /** "true" ou "false" : coupe tout effacement du cycle à six mois (Y46). */
+  PURGE_ENABLED?: unknown;
+  /** Les e-mails par jour UTC : ceux que l'on demande (codes, nouvel
+   *  appareil), et ceux du cycle de vie. */
+  EMAILS_PAR_JOUR?: unknown;
+  RAPPELS_PAR_JOUR?: unknown;
+  /** L'origine publique du Worker, pour le lien « Garder ma copie » (Y64). */
+  ADRESSE_PUBLIQUE?: unknown;
 }
 
 export type Mode = "sandbox" | "reel";
@@ -32,6 +40,10 @@ export interface Config {
   email: SendEmail;
   photos: R2Bucket;
   r2: ConfigR2;
+  purgeActive: boolean;
+  emailsParJour: number;
+  rappelsParJour: number;
+  adressePublique: string;
 }
 
 export interface ConfigR2 {
@@ -51,8 +63,6 @@ export const PLAFONDS = {
   /** `start` par IP hachée (/64 en IPv6). */
   startParIpHeure: 10,
   startParIpJour: 30,
-  /** Tous les e-mails envoyés (codes et nouveaux appareils), par jour UTC. */
-  emailsGlobalJour: 3000,
   /** Échecs de vérification par e-mail et par heure. */
   echecsParEmailHeure: 10,
   /** Vérifications par IP et par heure. */
@@ -60,6 +70,32 @@ export const PLAFONDS = {
   /** Créations de compte. */
   comptesParIpJour: 3,
   comptesGlobalJour: 200,
+} as const;
+
+/** Le quota du compte Cloudflare : 200 e-mails par jour, partagés avec le
+ *  relais et entre sandbox et réel. Un environnement qui en demanderait plus
+ *  de 170 à lui seul ne démarre pas. */
+export const EMAILS_TOTAL_MAX = 170;
+
+/** Le cycle de vie d'une copie serveur (Y46, Y52), en jours. */
+export const CYCLE = {
+  /** Sans synchronisation : l'effacement, le rappel 30 jours avant, le dernier
+   *  7 jours avant. */
+  effacementJ: 180,
+  avantJ30: 30,
+  avantJ7: 7,
+  /** Un compte vidé et sans connexion est supprimé après. */
+  compteVideJ: 30,
+  /** Comptes traités par passage, pour chaque geste. */
+  comptesParPassage: 50,
+  /** Un premier envoi, puis trois jours de réessais, puis l'alerte. */
+  essaisEnvoi: 4,
+  /** Entre deux essais : un par jour, quel que soit le cron. */
+  entreEssaisS: 20 * 3600,
+  /** Le bail d'un effacement : plus que les 15 minutes d'un cron. */
+  bailPurgeS: 20 * 60,
+  /** Les albums nommés dans un rappel, le reste sur la dernière ligne. */
+  albumsParRappel: 20,
 } as const;
 
 /** Le seuil d'alerte d'un plafond global (Y9). */
@@ -151,6 +187,12 @@ export const ALBUMS = {
 
 const EMAIL_DU_DOMAINE = /^[a-z0-9.-]{1,64}@booklibre\.app$/;
 
+/** Où un lien d'e-mail peut mener : au réel, le domaine de Booklibre seul. */
+const ADRESSES: Record<Mode, RegExp> = {
+  sandbox: /^https:\/\/booklibre-sync-sandbox\.[a-z0-9-]+\.workers\.dev$/,
+  reel: /^https:\/\/(?:[a-z0-9-]+\.)?booklibre\.app$/,
+};
+
 /** Lit et vérifie toute la configuration, ou rend null. */
 export function lireConfig(env: Env): Config | null {
   const mode = env.MODE === "sandbox" || env.MODE === "reel" ? env.MODE : null;
@@ -163,10 +205,16 @@ export function lireConfig(env: Env): Config | null {
   const email = env.EMAIL && typeof env.EMAIL.send === "function" ? env.EMAIL : null;
   const photos = env.PHOTOS && typeof env.PHOTOS.get === "function" ? env.PHOTOS : null;
   const r2 = lireR2(env);
+  const purgeActive = env.PURGE_ENABLED === "true" ? true : env.PURGE_ENABLED === "false" ? false : null;
+  const parJour = (v: unknown) => (typeof v === "string" && /^[1-9][0-9]{0,3}$/.test(v) ? Number(v) : null);
+  const emailsParJour = parJour(env.EMAILS_PAR_JOUR);
+  const rappelsParJour = parJour(env.RAPPELS_PAR_JOUR);
+  const adressePublique = typeof env.ADRESSE_PUBLIQUE === "string" && ADRESSES[mode ?? "reel"].test(env.ADRESSE_PUBLIQUE) ? env.ADRESSE_PUBLIQUE : null;
+  if (purgeActive === null || !emailsParJour || !rappelsParJour || emailsParJour + rappelsParJour > EMAILS_TOTAL_MAX || !adressePublique) return null;
   if (!mode || !poivre || !conditionsVersion || !expediteur || alerteDestinataire === undefined || !email || !env.DB || !photos || !r2) return null;
   // Le bucket nommé suit l'environnement : le sandbox ne signe jamais vers le réel (Y20).
   if (r2.bucket !== `booklibre-sync-${mode}`) return null;
-  return { mode, poivre, conditionsVersion, expediteur, alerteDestinataire, email, photos, r2 };
+  return { mode, poivre, conditionsVersion, expediteur, alerteDestinataire, email, photos, r2, purgeActive, emailsParJour, rappelsParJour, adressePublique };
 }
 
 function lireR2(env: Env): ConfigR2 | null {

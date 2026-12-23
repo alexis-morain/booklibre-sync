@@ -27,7 +27,7 @@ export function fauxEmail(echoue = false): SendEmail & { envoyes: Envoye[] } {
   } as unknown as SendEmail & { envoyes: Envoye[] };
 }
 
-export const TABLES = ["sessions", "challenges", "envois", "album_versions", "albums", "photos", "accounts", "compteurs", "suppressions", "alertes"];
+export const TABLES = ["liens_garde", "sessions", "challenges", "envois", "album_versions", "albums", "photos", "accounts", "compteurs", "suppressions", "alertes"];
 
 /** Vide la base et le bucket local. */
 export async function viderBase(): Promise<void> {
@@ -146,7 +146,7 @@ export function banc(surcharge: Partial<Record<keyof Env, unknown>> = {}, emailB
   return b;
 }
 
-export const APPAREIL = { device_name: "Mac d'essai", platform: "macos", accept_terms: "2026-12-22", lang: "fr" };
+export const APPAREIL = { device_name: "Mac d'essai", platform: "macos", accept_terms: "2026-12-23", lang: "fr" };
 
 /** Une connexion complète : start, code lu dans l'e-mail, verify. Rend le jeton. */
 export async function connecter(b: Banc, a: string, appareil: Record<string, string> = APPAREIL, ip = "203.0.113.7"): Promise<string> {
