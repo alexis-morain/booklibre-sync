@@ -73,21 +73,30 @@ function refuse(raison: "root" | "apercu" | "absolute_path"): Response {
 }
 
 /** Chaque chaîne de l'album, clés comprises, sans récursion (un album
- *  profond ne fait pas déborder la pile). */
+ *  profond ne fait pas déborder la pile). Seuls les objets et les listes
+ *  s'empilent : des millions de nombres ne coûtent rien. */
 function verifierChaines(racine: Objet): Response | null {
-  const pile: [unknown, Libre | undefined][] = [[racine, TEXTES_LIBRES]];
-  while (pile.length) {
-    const [v, l] = pile.pop()!;
+  const pile: [object, Libre | undefined][] = [[racine, TEXTES_LIBRES]];
+  const voir = (v: unknown, l: Libre | undefined): Response | null => {
     if (typeof v === "string") {
       if (l !== true && cheminAbsolu(v)) return refuse("absolute_path");
       if (SURROGAT_SEUL.test(v)) return requeteInvalide();
-    } else if (Array.isArray(v)) {
+    } else if (typeof v === "object" && v !== null) pile.push([v, l]);
+    return null;
+  };
+  while (pile.length) {
+    const [v, l] = pile.pop()!;
+    if (Array.isArray(v)) {
       const suite = typeof l === "object" && "chaque" in l ? l.chaque : undefined;
-      for (const x of v) pile.push([x, suite]);
-    } else if (estObjet(v)) {
+      for (const x of v) {
+        const r = voir(x, suite);
+        if (r) return r;
+      }
+    } else {
       for (const [k, x] of Object.entries(v)) {
-        pile.push([k, undefined]);
-        pile.push([x, typeof l !== "object" ? undefined : "champs" in l ? l.champs.get(k) : "cle" in l ? l.cle : undefined]);
+        const suite = typeof l !== "object" ? undefined : "champs" in l ? l.champs.get(k) : "cle" in l ? l.cle : undefined;
+        const r = voir(k, undefined) ?? voir(x, suite);
+        if (r) return r;
       }
     }
   }
