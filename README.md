@@ -71,7 +71,10 @@ account, or `409 photos_manquantes` with the `missing` list: an album never arri
 photo missing. Every value of `album.photos` must be in `refs` (`400 refs_incomplete`).
 Refused (`400 album_refused`): a `root` or `apercu` key, and any string, key or value,
 that looks like an absolute path (starts with `/` or `\`, holds `/Users/`, `/home/` or
-`:\`, or starts with a drive letter and a slash). 8 MB per envelope (`413`), counted in
+`:\`, or starts with a drive letter and a slash). What the person types is never read as a
+path: titles, subtitle, back cover text, captions and mentions, page texts, text blocks and
+renamed map places, each at its exact place in the album (`TEXTES_LIBRES` in
+`src/albums.ts`). Any other field, known or not, stays checked. 8 MB per envelope (`413`), counted in
 the 5 GB (`507 quota_exceeded`); 200 albums per account (`507 album_limit`); 60 writes
 (`PUT`, `ecarter`, `DELETE`) per hour and account (`429`).
 

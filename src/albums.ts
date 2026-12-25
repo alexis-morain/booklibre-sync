@@ -40,6 +40,30 @@ export function cheminAbsolu(s: string): boolean {
   return s.startsWith("/") || s.startsWith("\\") || s.includes("/Users/") || s.includes("/home/") || s.includes(":\\") || /^[A-Za-z]:[\\/]/.test(s);
 }
 
+/** Où la personne écrit, emplacement par emplacement : `true`, un texte libre ;
+ *  `chaque`, tout élément d'une liste ; `cle`, toute valeur d'un objet. */
+type Libre = true | { champs: Map<string, Libre> } | { chaque: Libre } | { cle: Libre };
+const champs = (o: Record<string, Libre>): Libre => ({ champs: new Map(Object.entries(o)) });
+
+const CASE = champs({ caption: true, mention: true });
+
+/** Le texte de la personne n'est pas un chemin : « / un titre » se garde tel
+ *  quel. Ce qui n'est pas nommé ici reste jugé, clés comprises : un champ neuf
+ *  est strict tant que personne ne l'ajoute. Le client tient la même liste
+ *  (`sync/enveloppe.rs`, `LIBRES`). */
+const TEXTES_LIBRES = champs({
+  title: true,
+  cover: champs({ title: true, subtitle: true, back_text: true, photo: CASE, back_photo: champs({ photo: CASE }) }),
+  spreads: {
+    chaque: champs({
+      caption: true,
+      text: true,
+      slots: { chaque: CASE },
+      objets: { chaque: champs({ texte: true, reglages: champs({ lieux: { cle: champs({ nom: true }) } }) }) },
+    }),
+  },
+});
+
 /** Une demi-paire de substitution seule : JSON.parse la laisse passer, serde
  *  la refuse ; l'album ne voyagerait pas. */
 const SURROGAT_SEUL = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -51,18 +75,19 @@ function refuse(raison: "root" | "apercu" | "absolute_path"): Response {
 /** Chaque chaîne de l'album, clés comprises, sans récursion (un album
  *  profond ne fait pas déborder la pile). */
 function verifierChaines(racine: Objet): Response | null {
-  const pile: unknown[] = [racine];
+  const pile: [unknown, Libre | undefined][] = [[racine, TEXTES_LIBRES]];
   while (pile.length) {
-    const v = pile.pop();
+    const [v, l] = pile.pop()!;
     if (typeof v === "string") {
-      if (cheminAbsolu(v)) return refuse("absolute_path");
+      if (l !== true && cheminAbsolu(v)) return refuse("absolute_path");
       if (SURROGAT_SEUL.test(v)) return requeteInvalide();
     } else if (Array.isArray(v)) {
-      for (const x of v) pile.push(x);
+      const suite = typeof l === "object" && "chaque" in l ? l.chaque : undefined;
+      for (const x of v) pile.push([x, suite]);
     } else if (estObjet(v)) {
       for (const [k, x] of Object.entries(v)) {
-        pile.push(k);
-        pile.push(x);
+        pile.push([k, undefined]);
+        pile.push([x, typeof l !== "object" ? undefined : "champs" in l ? l.champs.get(k) : "cle" in l ? l.cle : undefined]);
       }
     }
   }

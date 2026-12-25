@@ -87,7 +87,23 @@ describe("Y38 : ni root, ni chemin absolu, ni apercu", () => {
       [{ root: "" }, "root"],
       [{ apercu: { url: "https://share.booklibre.app/x", expire_le: "2027-01-01" } }, "apercu"],
       [{ spreads: [{ slots: [{ src: "/Users/alexis/a.jpg" }] }] }, "absolute_path"],
-      [{ spreads: [{ slots: [{ caption: "chez moi : /home/alexis" }] }] }, "absolute_path"],
+      // Le nom d'un champ de texte ne suffit pas : seul son emplacement compte.
+      [{ police: { caption: "/Users/alexis/a.ttf" } }, "absolute_path"],
+      [{ caption: "/Users/alexis" }, "absolute_path"],
+      [{ title: { src: "/Users/alexis/a.jpg" } }, "absolute_path"],
+      [{ title: ["/Users/alexis/a.jpg"] }, "absolute_path"],
+      [{ "spreads[].caption": "/Users/alexis" }, "absolute_path"],
+      [{ spreads: { "[]": { caption: "/Users/alexis" } } }, "absolute_path"],
+      [{ spreads: [{ "slots[]": { caption: "/Users/alexis" } }] }, "absolute_path"],
+      [{ spreads: [{ "/Users/alexis": "x" }] }, "absolute_path"],
+      [{ spreads: [{ fond_gauche: "/Users/alexis" }] }, "absolute_path"],
+      [{ spreads: [{ objets: [{ type: "sticker", pack: "/Users/alexis", id: "a" }] }] }, "absolute_path"],
+      [{ spreads: [{ objets: [{ type: "texte", texte: "x", police: { fichier: "/Users/alexis/a.ttf" } }] }] }, "absolute_path"],
+      [{ cover: { photo: { src: "/Users/alexis/a.jpg", caption: "x" } } }, "absolute_path"],
+      [{ cover: { back_photo: { photo: { src: "/home/alexis/a.jpg" } } } }, "absolute_path"],
+      [{ photos: { "/Users/alexis/a.jpg": refs[0] } }, "absolute_path"],
+      [{ spreads: [{ objets: [{ type: "carte", reglages: { lieux: { "/Users/alexis": { nom: "x" } } } }] }] }, "absolute_path"],
+      [{ spreads: [{ objets: [{ type: "carte", reglages: { palette: "/Users/alexis" } }] }] }, "absolute_path"],
       [{ police: { fichier: "C:\\Windows\\Fonts\\a.ttf", postscript: "A", nom: "A" } }, "absolute_path"],
       [{ cover: { image: "D:/photos/x.jpg" } }, "absolute_path"],
       [{ reglages: { "/abs/a.jpg": { expo: 0 } } }, "absolute_path"],
@@ -106,6 +122,41 @@ describe("Y38 : ni root, ni chemin absolu, ni apercu", () => {
     for (const s of ["photos/p0.jpg", "#ff0000", "2026-12-22T10:00:00+01:00", "Q: où ?", "1/2", "Ajaccio, 14:30", "a:b"]) expect(cheminAbsolu(s), s).toBe(false);
     const ok = await poserAlbum(b, a.jeton, enveloppe(refs), "creer");
     expect(ok.status).toBe(201);
+  });
+});
+
+describe("Le texte de la personne n'est pas un chemin", () => {
+  const TEXTES = ["/ un titre", "\\\\ o /", "chez moi : /Users/camille", "de /home/ à Ajaccio", "C:\\Photos, 1998", "D:/ comme disque"];
+  /** Un album qui porte `s` partout où la personne écrit. */
+  const partout = (s: string) => ({
+    title: s,
+    cover: { title: s, subtitle: s, back_text: s, photo: { src: "photos/p0.jpg", caption: s, mention: s }, back_photo: { photo: { src: "photos/p0.jpg", caption: s, mention: s } } },
+    spreads: [{ template: "p1", caption: s, text: s, slots: [{ src: "photos/p0.jpg", caption: s, mention: s }], objets: [{ type: "texte", texte: s, taille_pt: 12 }, { type: "carte", source: "photos", reglages: { lieux: { "3038789": { nom: s } } } }] }],
+  });
+
+  it("titres, sous-titre, légendes, textes et quatrième passent, et reviennent à la lettre", async () => {
+    const b = banc();
+    const a = await compteAvecPhotos(b);
+    const refs = await photosPretes(b, a.jeton, 1);
+    let version = 0;
+    for (const s of TEXTES) {
+      expect(cheminAbsolu(s), s).toBe(true);
+      const envoi = enveloppe(refs, partout(s));
+      const r = await poserAlbum(b, a.jeton, envoi, version || "creer");
+      expect(r.status, s).toBe(version ? 200 : 201);
+      version++;
+      const lu = await b.appel("GET", `/v1/albums/${ALBUM_ID}`, undefined, porteur(a.jeton));
+      expect(((await lu.json()) as { envelope: { album: unknown } }).envelope.album).toEqual(envoi.album);
+    }
+  });
+
+  it("une demi-paire de substitution y reste refusée", async () => {
+    const b = banc();
+    const a = await compteAvecPhotos(b);
+    const refs = await photosPretes(b, a.jeton, 1);
+    const brut = JSON.stringify(enveloppe(refs, partout("MARQUE"))).replace(/"text":"MARQUE"/, '"text":"\\ud800"');
+    expect(brut).toContain("\\ud800");
+    expect((await poserAlbum(b, a.jeton, brut, "creer")).status).toBe(400);
   });
 });
 
