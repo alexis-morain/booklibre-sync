@@ -162,7 +162,7 @@ export const ALBUMS = {
    *  (`model::SCHEMA`) : relever `schemaMax` et déployer **avant** la version de
    *  l'app qui l'écrit, et garder `schemaMin` tant que des appareils l'écrivent. */
   schemaMin: 8,
-  schemaMax: 8,
+  schemaMax: 9,
   /** Le corps d'un envoi d'album (Y37) ; sa taille compte dans les 5 Go. */
   octetsMax: 8_000_000,
   refsMax: 2000,

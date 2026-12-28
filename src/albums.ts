@@ -46,6 +46,13 @@ type Libre = true | { champs: Map<string, Libre> } | { chaque: Libre } | { cle: 
 const champs = (o: Record<string, Libre>): Libre => ({ champs: new Map(Object.entries(o)) });
 
 const CASE = champs({ caption: true, mention: true });
+/** Une carte : ses titres, les lieux renommés ou annotés, les lieux ajoutés (schéma 9). */
+const CARTE = champs({
+  titre: true,
+  sous_titre: true,
+  lieux: { cle: champs({ nom: true, note: true }) },
+  ajoutes: { chaque: champs({ nom: true }) },
+});
 
 /** Le texte de la personne n'est pas un chemin : « / un titre » se garde tel
  *  quel. Ce qui n'est pas nommé ici reste jugé, clés comprises : un champ neuf
@@ -59,7 +66,7 @@ const TEXTES_LIBRES = champs({
       caption: true,
       text: true,
       slots: { chaque: CASE },
-      objets: { chaque: champs({ texte: true, reglages: champs({ lieux: { cle: champs({ nom: true }) } }) }) },
+      objets: { chaque: champs({ texte: true, reglages: CARTE }) },
     }),
   },
 });
