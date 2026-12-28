@@ -63,7 +63,7 @@ photos announced and 2,000 download URLs per hour and account (`429`). A reserva
 ### Albums
 
 An album is sent as a closed envelope `{schema, refs, album}`: `schema` equals the album's
-own `version` and lies between `min_schema` and `max_schema` (both 8 today, returned with
+own `version` and lies between `min_schema` and `max_schema` (8 and 9 today, returned with
 `400 unsupported_schema`; raise the maximum here before an app that writes it ships).
 `album` is the `album.json` (its `album_id`, a lowercase UUID v4, is the one in the path), `refs` the
 SHA-256 of every photo it cites, 2,000 at most, each one a photo already `ready` in the

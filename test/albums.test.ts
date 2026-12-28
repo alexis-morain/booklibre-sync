@@ -53,7 +53,7 @@ describe("Y37 : 8 Mo, 2 000 refs, enveloppe fermée, refs au motif", () => {
       [{ ...enveloppe(refs), refs: [42] }, 400],
       [{ ...enveloppe(refs), extra: 1 }, 400],
       [{ ...enveloppe(refs), schema: 7, album: { ...enveloppe(refs).album, version: 7 } }, 400, "unsupported_schema"],
-      [{ ...enveloppe(refs), schema: 9, album: { ...enveloppe(refs).album, version: 9 } }, 400, "unsupported_schema"],
+      [{ ...enveloppe(refs), schema: 10, album: { ...enveloppe(refs).album, version: 10 } }, 400, "unsupported_schema"],
       [{ ...enveloppe(refs), schema: "8" }, 400, "unsupported_schema"],
       [{ ...enveloppe(refs), album: { ...enveloppe(refs).album, version: 7 } }, 400, "unsupported_schema"],
       [{ ...enveloppe(refs), album: { ...enveloppe(refs).album, album_id: "11111111-1111-4111-8111-111111111111" } }, 400],
@@ -104,6 +104,8 @@ describe("Y38 : ni root, ni chemin absolu, ni apercu", () => {
       [{ photos: { "/Users/alexis/a.jpg": refs[0] } }, "absolute_path"],
       [{ spreads: [{ objets: [{ type: "carte", reglages: { lieux: { "/Users/alexis": { nom: "x" } } } }] }] }, "absolute_path"],
       [{ spreads: [{ objets: [{ type: "carte", reglages: { palette: "/Users/alexis" } }] }] }, "absolute_path"],
+      [{ spreads: [{ objets: [{ type: "carte", reglages: { ajoutes: [{ id: "/Users/alexis", nom: "x" }] } }] }] }, "absolute_path"],
+      [{ spreads: [{ objets: [{ type: "carte", reglages: { ordre: ["/Users/alexis"] } }] }] }, "absolute_path"],
       [{ police: { fichier: "C:\\Windows\\Fonts\\a.ttf", postscript: "A", nom: "A" } }, "absolute_path"],
       [{ cover: { image: "D:/photos/x.jpg" } }, "absolute_path"],
       [{ reglages: { "/abs/a.jpg": { expo: 0 } } }, "absolute_path"],
@@ -131,7 +133,7 @@ describe("Le texte de la personne n'est pas un chemin", () => {
   const partout = (s: string) => ({
     title: s,
     cover: { title: s, subtitle: s, back_text: s, photo: { src: "photos/p0.jpg", caption: s, mention: s }, back_photo: { photo: { src: "photos/p0.jpg", caption: s, mention: s } } },
-    spreads: [{ template: "p1", caption: s, text: s, slots: [{ src: "photos/p0.jpg", caption: s, mention: s }], objets: [{ type: "texte", texte: s, taille_pt: 12 }, { type: "carte", source: "photos", reglages: { lieux: { "3038789": { nom: s } } } }] }],
+    spreads: [{ template: "p1", caption: s, text: s, slots: [{ src: "photos/p0.jpg", caption: s, mention: s }], objets: [{ type: "texte", texte: s, taille_pt: 12 }, { type: "carte", source: "photos", reglages: { titre: s, sous_titre: s, lieux: { "3038789": { nom: s, note: s } }, ajoutes: [{ id: "ajout:1", nom: s, lat: 42.3, lon: 9.15 }] } }] }],
   });
 
   it("titres, sous-titre, légendes, textes et quatrième passent, et reviennent à la lettre", async () => {
@@ -141,7 +143,7 @@ describe("Le texte de la personne n'est pas un chemin", () => {
     let version = 0;
     for (const s of TEXTES) {
       expect(cheminAbsolu(s), s).toBe(true);
-      const envoi = enveloppe(refs, partout(s));
+      const envoi = { ...enveloppe(refs, { ...partout(s), version: 9 }), schema: 9 };
       const r = await poserAlbum(b, a.jeton, envoi, version || "creer");
       expect(r.status, s).toBe(version ? 200 : 201);
       version++;
